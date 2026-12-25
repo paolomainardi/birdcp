@@ -33,9 +33,10 @@ type release struct {
 	Published time.Time `json:"published_at"`
 }
 
-// DefaultPath is where the last answer is kept.
+// DefaultPath is where the last answer is kept: next to the device list, which
+// the service and the commands already share.
 func DefaultPath() (string, error) {
-	dir, err := os.UserCacheDir()
+	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
@@ -123,6 +124,8 @@ func HowTo(ctx context.Context, fromGo bool) string {
 // howTo looks at the file, not at the system: on Linux birdcp can come from
 // Homebrew, pacman, Go or a download.
 func howTo(ctx context.Context, exe string, fromGo bool) string {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
 	if target, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = target
 	}
