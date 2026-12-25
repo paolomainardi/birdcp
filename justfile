@@ -41,6 +41,10 @@ check: lint test vuln
 snapshot:
     go run {{ goreleaser }} release --snapshot --clean --skip=sbom
 
+# Record the README animation again (needs Docker)
+demo:
+    sh demo/record.sh
+
 # Open the pull request for a release, for example: just release-pr 0.1.0
 release-pr version:
     sh scripts/release-pr.sh {{ quote(version) }}

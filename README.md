@@ -12,7 +12,7 @@
 > [!WARNING]
 > birdcp is experimental. Commands and the protocol can change between versions.
 
-<p align="center"><img src="assets/screenshot.png" width="760" alt="birdcp devices shows which of five devices are ready. birdcp copies two files, then a folder, to home-desktop, and explains that the device needs a colon at the end."></p>
+<p align="center"><img src="demo/demo.gif" width="760" alt="A terminal session: birdcp devices shows which devices are ready, then birdcp copies two files and a folder of photos to the desktop, with a progress bar."></p>
 
 The files land in `~/Downloads/birdcp` on the other device. You can [choose another directory](#use).
 
