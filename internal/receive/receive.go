@@ -24,7 +24,8 @@ import (
 const DefaultPort = 44144
 
 const (
-	maxTransfers = 32
+	// maxTransfers leaves room for a few senders that copy a folder each.
+	maxTransfers = 128
 	idleTimeout  = time.Minute
 )
 

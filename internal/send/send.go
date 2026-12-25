@@ -32,11 +32,17 @@ var ErrIsDir = errors.New("is a directory: add -r to send it")
 type Client struct {
 	base string
 	http *http.Client
+	// large has room for the files over inbox.ResumeSize that travel at once.
+	large chan struct{}
 }
 
 // parallel is how many files of a folder travel at once. Small files spend
-// most of their time waiting for an answer.
-const parallel = 8
+// most of their time waiting for an answer. Large ones fill the connection, so
+// only a few of them travel together.
+const (
+	parallel      = 32
+	parallelLarge = 8
+)
 
 // Route says how a client may reach the receiver.
 type Route struct {
@@ -52,7 +58,8 @@ type Route struct {
 // New returns a client for one receiver.
 func New(route Route) *Client {
 	return &Client{
-		base: "http://" + route.To.String(),
+		base:  "http://" + route.To.String(),
+		large: make(chan struct{}, parallelLarge),
 		http: &http.Client{
 			// No proxy and no redirect: files go to this address only.
 			Transport: &http.Transport{
@@ -147,6 +154,10 @@ func (c *Client) put(ctx context.Context, f *os.File, target string, progress Pr
 	info, err := f.Stat()
 	if err != nil {
 		return Sent{}, reason(err)
+	}
+	if info.Size() >= inbox.ResumeSize {
+		c.large <- struct{}{}
+		defer func() { <-c.large }()
 	}
 	progress = forward(progress)
 	h := sha256.New()

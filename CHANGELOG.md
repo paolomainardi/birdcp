@@ -4,6 +4,10 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+### Changed
+
+- Folders with many small files copy up to three times faster.
+
 ## [0.1.1] - 2026-12-25
 
 ### Added
