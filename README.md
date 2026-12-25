@@ -165,7 +165,7 @@ To desktop
 In ~/Downloads/birdcp
 
 birdcp 0.1.4 is available (you have 0.1.3)
-  run brew upgrade birdcp
+  → run brew upgrade birdcp
 ```
 
 - **It is only a message.** birdcp never upgrades itself. After you upgrade, run `birdcp service install` again, with the options you use, to restart the background service with the new version.
