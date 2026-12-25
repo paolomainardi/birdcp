@@ -461,14 +461,18 @@ func sendOne(ctx context.Context, client *send.Client, path string, recursive bo
 		return sent, "", err
 	}
 	dir, err := client.Dir(ctx, path, progress, problem)
-	extra = fmt.Sprintf("  %d files", dir.Files)
-	if dir.Files == 1 {
-		extra = "  1 file"
-	}
+	extra = "  " + count(dir.Files, "file")
 	if dir.Skipped > 0 {
-		extra += fmt.Sprintf(", %d links skipped", dir.Skipped)
+		extra += ", " + count(dir.Skipped, "link") + " skipped"
 	}
 	return dir.Sent, extra, err
+}
+
+func count(n int, thing string) string {
+	if n == 1 {
+		return "1 " + thing
+	}
+	return fmt.Sprintf("%d %ss", n, thing)
 }
 
 // shownName is the last part of a path, with a "/" when it is a folder.

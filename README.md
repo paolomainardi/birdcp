@@ -12,7 +12,7 @@
 > [!WARNING]
 > birdcp is experimental. Commands and the protocol can change between versions.
 
-<p align="center"><img src="assets/screenshot.png" width="760" alt="birdcp devices lists five devices and shows which are ready. birdcp send delivers notes.txt and big.bin to home-desktop with a progress bar, and reports that missing.txt does not exist."></p>
+<p align="center"><img src="assets/screenshot.png" width="760" alt="birdcp devices shows which of five devices are ready. birdcp copies two files, then a folder, to home-desktop, and explains that the device needs a colon at the end."></p>
 
 The files land in `~/Downloads/birdcp` on the other device. You can [choose another directory](#use).
 
@@ -87,6 +87,16 @@ The other commands are:
 - `-max-size <bytes>` refuses larger files.
 - `-no-notify` turns off desktop notifications.
 - `-port <port>` changes the port. Pass the same `-port` when you copy to this device.
+
+## Use it from an AI agent
+
+The repository has a [skill](skills/birdcp/SKILL.md) that teaches coding agents to use birdcp, so you can ask for "send this report to my desktop". Add it with [skills](https://github.com/vercel-labs/skills):
+
+```sh
+npx skills add paolomainardi/birdcp
+```
+
+Or copy `skills/birdcp` into the skills directory of your agent, such as `~/.claude/skills`.
 
 ## If something goes wrong
 
