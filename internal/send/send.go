@@ -49,6 +49,8 @@ type Progress func(stage string, done, total int64)
 type Sent struct {
 	// Name is the name the receiver stored the file under.
 	Name string
+	// Dir is the receiver's inbox. Older receivers do not report it.
+	Dir  string
 	Size int64
 }
 
@@ -127,7 +129,7 @@ func (c *Client) File(ctx context.Context, path string, progress Progress) (Sent
 	if err := json.Unmarshal(data, &reply); err != nil {
 		return Sent{}, fmt.Errorf("unexpected answer from the other device: %w", err)
 	}
-	return Sent{Name: reply.Name, Size: size}, nil
+	return Sent{Name: reply.Name, Dir: reply.Dir, Size: size}, nil
 }
 
 // meter reports what is read through it, and stops when ctx is done.

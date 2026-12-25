@@ -348,7 +348,7 @@ func sendAll(ctx context.Context, client *send.Client, device string, paths []st
 		width = min(max(width, utf8.RuneCountInString(filepath.Base(path))), maxNameWidth)
 	}
 	out.Line(out.Dim("To "), out.Bold(device))
-	failed := false
+	failed, dir := false, ""
 	for _, path := range paths {
 		name := ui.Pad(ui.Clean(filepath.Base(path)), width)
 		bar := errOut.Bar(name)
@@ -363,6 +363,7 @@ func sendAll(ctx context.Context, client *send.Client, device string, paths []st
 			printError(errOut, fmt.Errorf("%s  %w", name, err))
 			continue
 		}
+		dir = sent.Dir
 		detail := fmt.Sprintf("  %9s", ui.Size(sent.Size))
 		if took := time.Since(start); took > time.Second {
 			detail += "  in " + took.Round(time.Second).String()
@@ -371,6 +372,9 @@ func sendAll(ctx context.Context, client *send.Client, device string, paths []st
 			detail += "  saved as " + ui.Clean(sent.Name)
 		}
 		out.OK(name + out.Dim(detail))
+	}
+	if dir != "" {
+		out.Line(out.Dim("In "), ui.Clean(dir))
 	}
 	if failed {
 		return errFailed
@@ -416,13 +420,28 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 	defer in.Close()
-	srv := &receive.Server{Inbox: in, Log: log, MaxSize: *opts.maxSize, Authorize: authorize}
+	srv := &receive.Server{Inbox: in, Dir: shortDir(*opts.inbox), Log: log, MaxSize: *opts.maxSize, Authorize: authorize}
 	if !*opts.noNotify {
 		srv.Received = func(from devices.Device, name string) {
 			go notify.Send(context.WithoutCancel(ctx), "File from "+from.Name, name)
 		}
 	}
 	return serve(ctx, srv, *opts.port, *opts.inbox, log)
+}
+
+// shortDir writes the home directory as "~".
+func shortDir(dir string) string {
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return dir
+	}
+	if rest, ok := strings.CutPrefix(dir, home); ok && (rest == "" || rest[0] == filepath.Separator) {
+		return "~" + rest
+	}
+	return dir
 }
 
 const retryEvery = 10 * time.Second

@@ -27,6 +27,7 @@ func receiver(t *testing.T, allow bool, maxSize int64) (*Client, string) {
 	t.Cleanup(func() { in.Close() })
 	s := &receive.Server{
 		Inbox:   in,
+		Dir:     "~/inbox",
 		Log:     slog.New(slog.DiscardHandler),
 		MaxSize: maxSize,
 		Authorize: func(_ context.Context, a netip.Addr) (devices.Device, error) {
@@ -59,7 +60,7 @@ func TestSendAndReceive(t *testing.T) {
 		{"big.bin", strings.Repeat("0123456789", 500_000)},
 	} {
 		sent, err := c.File(t.Context(), file(t, tc.name, tc.body), nil)
-		if err != nil || sent.Name != tc.name || sent.Size != int64(len(tc.body)) {
+		if err != nil || sent.Name != tc.name || sent.Dir != "~/inbox" || sent.Size != int64(len(tc.body)) {
 			t.Fatalf("%q: saved as %q, %v", tc.name, sent.Name, err)
 		}
 		got, err := os.ReadFile(filepath.Join(dir, sent.Name))

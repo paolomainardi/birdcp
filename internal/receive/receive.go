@@ -29,11 +29,15 @@ const (
 // Reply is the answer to a stored file.
 type Reply struct {
 	Name string `json:"name"`
+	// Dir is the inbox, as shown to the sender.
+	Dir string `json:"dir,omitempty"`
 }
 
 // Server is the receiving side of birddrop.
 type Server struct {
 	Inbox *inbox.Inbox
+	// Dir tells the sender where files land, for example "~/Downloads".
+	Dir string
 	// Authorize returns the user's device at an address, or an error.
 	Authorize func(context.Context, netip.Addr) (devices.Device, error)
 	// Received is called after a file is stored. It may be nil.
@@ -113,7 +117,7 @@ func (s *Server) store(w http.ResponseWriter, r *http.Request, from devices.Devi
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	_ = json.MarshalWrite(w, Reply{Name: saved})
+	_ = json.MarshalWrite(w, Reply{Name: saved, Dir: s.Dir})
 }
 
 // Serve handles requests on l until ctx is done.

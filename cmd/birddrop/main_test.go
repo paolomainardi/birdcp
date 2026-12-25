@@ -110,3 +110,17 @@ func TestUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestShortDir(t *testing.T) {
+	t.Setenv("HOME", "/home/ada")
+	for dir, want := range map[string]string{
+		"/home/ada/Downloads": "~/Downloads",
+		"/home/ada":           "~",
+		"/home/adam/x":        "/home/adam/x",
+		"/srv/files":          "/srv/files",
+	} {
+		if got := shortDir(dir); got != want {
+			t.Errorf("shortDir(%q) = %q, want %q", dir, got, want)
+		}
+	}
+}
