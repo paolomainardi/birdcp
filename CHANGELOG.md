@@ -4,6 +4,13 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-25
+
+### Changed
+
+- Folders with many small files copy up to three times faster.
+- A copy waits and tries again when the other device is busy with other copies.
+
 ## [0.1.1] - 2026-12-25
 
 ### Added
@@ -28,6 +35,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 - `birdcp completion` prints the completion script for bash, fish and zsh.
 - `birdcp skill` prints a skill that teaches AI coding agents to use birdcp, and `birdcp skill install` installs it.
 
-[Unreleased]: https://github.com/paolomainardi/birdcp/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/paolomainardi/birdcp/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/paolomainardi/birdcp/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/paolomainardi/birdcp/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/paolomainardi/birdcp/releases/tag/v0.1.0

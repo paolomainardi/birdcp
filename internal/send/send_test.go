@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
@@ -15,6 +16,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -370,5 +373,89 @@ func TestErrorsAreForPeople(t *testing.T) {
 		if got := explain(tc.err).Error(); !strings.Contains(got, tc.want) || strings.Contains(got, "http://") {
 			t.Errorf("%v: %q, want %q", tc.err, got, tc.want)
 		}
+	}
+}
+
+func TestHowManyFilesTravelTogether(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		size int
+		want int64
+	}{
+		{"small", 1, parallel},
+		{"large", inbox.ResumeSize, parallelLarge},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex // guards now and most
+			var now, most int64
+			full := make(chan struct{})
+			release := sync.OnceFunc(func() { close(full) })
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				if r.Method == http.MethodPut {
+					mu.Lock()
+					now++
+					most = max(most, now)
+					if now == tc.want {
+						release()
+					}
+					mu.Unlock()
+					// Hold every file until the expected number is here, and a
+					// little longer to notice one too many.
+					select {
+					case <-full:
+					case <-time.After(10 * time.Second):
+					}
+					time.Sleep(50 * time.Millisecond)
+					mu.Lock()
+					now--
+					mu.Unlock()
+				}
+				_, _ = io.WriteString(w, `{"name":"folder"}`)
+			}))
+			defer srv.Close()
+			c := New(Route{
+				To:     netip.MustParseAddrPort(srv.Listener.Addr().String()),
+				From:   netip.MustParseAddr("127.0.0.1"),
+				Verify: func(context.Context) error { return nil },
+			})
+			dir := t.TempDir()
+			// Exactly one file more than can travel together.
+			for i := range tc.want + 1 {
+				if err := os.WriteFile(filepath.Join(dir, strconv.FormatInt(i, 10)), make([]byte, tc.size), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := c.Dir(t.Context(), dir, nil, func(name string, err error) { t.Errorf("%s: %v", name, err) }); err != nil {
+				t.Fatal(err)
+			}
+			if most != tc.want {
+				t.Fatalf("%d files at once, want %d", most, tc.want)
+			}
+		})
+	}
+}
+
+func TestBusyReceiverIsTriedAgain(t *testing.T) {
+	var tries atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if tries.Add(1) < 3 {
+			http.Error(w, "too many transfers at once, try again", http.StatusServiceUnavailable)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		if string(body) != "hello" {
+			t.Errorf("body = %q", body)
+		}
+		_, _ = io.WriteString(w, `{"name":"a.txt"}`)
+	}))
+	defer srv.Close()
+	c := New(Route{
+		To:     netip.MustParseAddrPort(srv.Listener.Addr().String()),
+		From:   netip.MustParseAddr("127.0.0.1"),
+		Verify: func(context.Context) error { return nil },
+	})
+	if sent, err := c.File(t.Context(), file(t, "a.txt", "hello"), nil); err != nil || sent.Name != "a.txt" {
+		t.Fatalf("sent = %+v, %v", sent, err)
 	}
 }
