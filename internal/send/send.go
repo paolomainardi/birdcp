@@ -232,6 +232,9 @@ func (c *Client) do(req *http.Request) (receive.Reply, error) {
 		if oe, ok := errors.AsType[*net.OpError](err); ok && oe.Op == "dial" && oe.Timeout() {
 			return reply, errors.New("the other device does not answer: check that it is on, and that a NetBird access policy allows the birdcp port")
 		}
+		if lost(err) {
+			return reply, errors.New("the connection was lost: run the same command again")
+		}
 		return reply, err
 	}
 	defer resp.Body.Close()
@@ -254,6 +257,14 @@ func (c *Client) do(req *http.Request) (receive.Reply, error) {
 		return reply, fmt.Errorf("unexpected answer from the other device: %w", err)
 	}
 	return reply, nil
+}
+
+// lost reports that an open connection broke or stalled.
+func lost(err error) bool {
+	if oe, ok := errors.AsType[*net.OpError](err); ok && (oe.Op == "read" || oe.Op == "write") {
+		return true
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // meter reports what is read through it, and stops when ctx is done.
