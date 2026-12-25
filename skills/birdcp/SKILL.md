@@ -25,7 +25,9 @@ A device can be a full name, a part of a name that matches only one device, or a
 
 Exit code `0` means everything arrived. `1` means something failed: files marked `✓` did arrive, so send only the ones marked `✗` again. After a broken connection a file marked `✗` can still have arrived; sending it again is safe, because a second copy never overwrites and becomes `report (1).pdf`. `2` means the command was wrong and nothing was sent.
 
-If a large file stops halfway, run the same command again: it continues where it stopped.
+If a file of 1 MiB or more stops halfway, run the same command again: it continues where it stopped.
+
+A folder marked `!` and `incomplete` misses the files listed above it. Send the whole folder again: it arrives complete under a new name, such as `photos (1)`, and the incomplete one stays until the user removes it. Sending only the missing files puts them at the top of the inbox, outside the folder.
 
 ## Limits
 

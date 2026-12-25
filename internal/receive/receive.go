@@ -163,9 +163,12 @@ func (s *Server) store(w http.ResponseWriter, r *http.Request, from devices.Devi
 	body := &idleReader{r: r, rc: http.NewResponseController(w)}
 	saved, err := s.Inbox.Save(inbox.File{Name: name, Size: size, Sum: sum, Offset: offset}, body)
 	switch {
-	case errors.Is(err, inbox.ErrBadName), errors.Is(err, inbox.ErrChecksum), errors.Is(err, inbox.ErrSize), errors.Is(err, inbox.ErrOffset):
+	case errors.Is(err, inbox.ErrBadName), errors.Is(err, inbox.ErrChecksum), errors.Is(err, inbox.ErrSize):
 		s.Log.Warn("refused a file", "from", from.Name, "reason", err)
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	case errors.Is(err, inbox.ErrOffset):
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	case err != nil:
 		s.Log.Error("could not store a file", "from", from.Name, "file", name, "error", err)

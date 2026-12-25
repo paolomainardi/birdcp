@@ -239,3 +239,68 @@ func TestSameLargeFileTwiceAtOnce(t *testing.T) {
 		t.Fatalf("%d files", len(entries))
 	}
 }
+
+// A crash after the final name was given and before the hidden one was removed.
+func TestPublishedFileIsNeverWrittenAgain(t *testing.T) {
+	in, dir := open(t)
+	body := strings.Repeat("z", ResumeSize)
+	digest := sha256.Sum256([]byte(body))
+	if _, err := save(in, "big", body); err != nil {
+		t.Fatal(err)
+	}
+	hidden := filepath.Join(dir, resumableName(digest[:]))
+	if err := os.Link(filepath.Join(dir, "big"), hidden); err != nil {
+		t.Fatal(err)
+	}
+	if got := in.Offset(digest[:]); got != 0 {
+		t.Fatalf("Offset = %d", got)
+	}
+	file := File{Name: "big", Size: int64(len(body)), Sum: digest[:]}
+	if _, err := in.Save(file, iotest.ErrReader(errors.New("connection lost"))); err == nil {
+		t.Fatal("want an error")
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "big")); err != nil || string(data) != body {
+		t.Fatalf("the finished file changed: %d bytes, %v", len(data), err)
+	}
+}
+
+func TestTwoReceiversWithOneInbox(t *testing.T) {
+	first, dir := open(t)
+	second, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	body := strings.Repeat("w", 2*ResumeSize)
+	digest := sha256.Sum256([]byte(body))
+	file := File{Name: "big", Size: int64(len(body)), Sum: digest[:]}
+	pr, pw := io.Pipe()
+	done := make(chan error)
+	go func() {
+		_, err := first.Save(file, pr)
+		done <- err
+	}()
+	if _, err := io.WriteString(pw, body[:ResumeSize]); err != nil {
+		t.Fatal(err)
+	}
+	busy := file
+	busy.Offset = 10
+	if _, err := second.Save(busy, strings.NewReader(body[10:])); !errors.Is(err, ErrOffset) {
+		t.Fatalf("continued a file in use: %v", err)
+	}
+	if _, err := second.Save(file, strings.NewReader(body)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(pw, body[ResumeSize:]); err != nil {
+		t.Fatal(err)
+	}
+	pw.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"big", "big (1)"} {
+		if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(data) != body {
+			t.Errorf("%s: %d bytes, %v", name, len(data), err)
+		}
+	}
+}

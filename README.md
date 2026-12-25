@@ -19,7 +19,7 @@ The files land in `~/Downloads/birdcp` on the other device. You can [choose anot
 - Files go straight from one device to the other, through NetBird's encrypted tunnel.
 - A device accepts files only from devices that belong to the same NetBird user.
 - An existing file is never overwritten: a second `notes.pdf` becomes `notes (1).pdf`.
-- An interrupted file continues where it stopped when you run the same command again.
+- A large file that is interrupted continues where it stopped when you run the same command again.
 - No NetBird credential is stored on your devices.
 
 ## What you need
@@ -74,7 +74,7 @@ birdcp photo.png 100.90.1.3:       # a NetBird address
 
 The other device chooses where files land, so nothing goes after the `:`. Links inside a folder are skipped. When the other device already has a `photos` folder, the new one becomes `photos (1)`.
 
-A file of 1 MB or more that stops halfway is kept for 7 days on the other device, hidden in the inbox, and continues when you copy it again. An interrupted folder starts a new one, such as `photos (1)`.
+When a file of 1 MiB (1,048,576 bytes) or more stops halfway, the other device keeps the part it has, hidden in the inbox, and continues it when you copy the file again. Parts older than 7 days are removed when the receiver starts. An interrupted folder starts a new one, such as `photos (1)`.
 
 The other commands are:
 

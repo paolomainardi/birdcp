@@ -9,7 +9,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 - `birdcp login` signs in to NetBird and saves the list of your own devices.
 - `birdcp devices` lists your devices.
 - `birdcp <file>... <device>:` copies files, or folders with `-r`, to one of your devices.
-- An interrupted file continues where it stopped when it is copied again.
+- A file of 1 MiB or more that is interrupted continues where it stopped when it is copied again.
 - `birdcp receive` receives files from your own devices.
 - `birdcp service` runs the receiver in the background on Linux and macOS.
 - `birdcp completion` prints the completion script for bash, fish and zsh.

@@ -162,34 +162,43 @@ func (c *Client) put(ctx context.Context, f *os.File, target string, progress Pr
 		}
 		offset = min(offset, size)
 	}
-	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+	reply, err := c.upload(ctx, f, target, digest, offset, size, progress)
+	if errors.Is(err, errConflict) {
+		// Another copy of the same content took the unfinished file.
+		offset = 0
+		reply, err = c.upload(ctx, f, target, digest, 0, size, progress)
+	}
+	if err != nil {
 		return Sent{}, err
 	}
+	return Sent{Name: reply.Name, Dir: reply.Dir, Size: size, Resumed: offset}, nil
+}
 
+var errConflict = errors.New("the other device is busy with the same file, try again")
+
+// upload sends f from offset to size.
+func (c *Client) upload(ctx context.Context, f *os.File, target, digest string, offset, size int64, progress Progress) (receive.Reply, error) {
 	// http.NoBody keeps "Content-Length: 0" when there is nothing to send.
 	var body io.Reader = http.NoBody
 	if size > offset {
-		body = &meter{r: io.LimitReader(f, size-offset), stage: "Sending", done: offset, total: size, progress: progress, ctx: ctx}
+		// A section has its own position: an earlier request can still read f.
+		body = &meter{r: io.NewSectionReader(f, offset, size-offset), stage: "Sending", done: offset, total: size, progress: progress, ctx: ctx}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.base+"/v1/files/"+escape(target), body)
 	if err != nil {
-		return Sent{}, err
+		return receive.Reply{}, err
 	}
 	req.ContentLength = size - offset
 	if offset > 0 {
 		req.Header.Set(receive.OffsetHeader, strconv.FormatInt(offset, 10))
 	}
 	req.Header.Set("Content-Digest", digest)
-	if size > 1<<20 {
+	if size-offset > 1<<20 {
 		// Wait for the receiver's answer before sending the content, so a large
 		// file that is refused is never transmitted.
 		req.Header.Set("Expect", "100-continue")
 	}
-	reply, err := c.do(req)
-	if err != nil {
-		return Sent{}, err
-	}
-	return Sent{Name: reply.Name, Dir: reply.Dir, Size: size, Resumed: offset}, nil
+	return c.do(req)
 }
 
 // offset asks how much of an interrupted copy of the same content is there.
@@ -248,6 +257,8 @@ func (c *Client) do(req *http.Request) (receive.Reply, error) {
 	case http.StatusOK, http.StatusCreated:
 	case http.StatusForbidden:
 		return reply, errors.New("the other device does not know this one: run `birdcp login` there")
+	case http.StatusConflict:
+		return reply, errConflict
 	case http.StatusNotFound:
 		return reply, errors.New("the other device has an older birdcp: update it there")
 	default:

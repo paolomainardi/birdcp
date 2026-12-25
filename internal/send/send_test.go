@@ -2,6 +2,8 @@ package send
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net/http/httptest"
@@ -312,6 +314,35 @@ func TestManySmallFiles(t *testing.T) {
 	for i := range 300 {
 		if got, err := os.ReadFile(filepath.Join(dir, "many", strconv.Itoa(i))); err != nil || string(got) != strconv.Itoa(i) {
 			t.Fatalf("%d: %q, %v", i, got, err)
+		}
+	}
+}
+
+func TestTwinFilesContinueTogether(t *testing.T) {
+	c, dir := receiver(t, true, 0)
+	body := strings.Repeat("0123456789", 500_000)
+	src := filepath.Join(t.TempDir(), "twins")
+	if err := os.Mkdir(src, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"a", "b", "c", "d"}
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(src, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sum := sha256.Sum256([]byte(body))
+	hidden := filepath.Join(dir, ".birdcp-partial-"+hex.EncodeToString(sum[:]))
+	if err := os.WriteFile(hidden, []byte(body[:2_000_000]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sent, err := c.Dir(t.Context(), src, nil, func(name string, err error) { t.Errorf("%s: %v", name, err) })
+	if err != nil || sent.Files != len(names) {
+		t.Fatalf("sent = %+v, %v", sent, err)
+	}
+	for _, name := range names {
+		if got, err := os.ReadFile(filepath.Join(dir, "twins", name)); err != nil || string(got) != body {
+			t.Errorf("%s: %d bytes, %v", name, len(got), err)
 		}
 	}
 }

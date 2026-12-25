@@ -17,7 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"sync"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -47,9 +47,6 @@ const (
 // Inbox is a directory that receives files.
 type Inbox struct {
 	root *os.Root
-
-	mu   sync.Mutex
-	busy map[string]bool // unfinished files in use
 }
 
 // DefaultDir is ~/Downloads/birdcp.
@@ -81,7 +78,7 @@ func Open(dir string) (*Inbox, error) {
 			_ = root.Remove(e.Name())
 		}
 	}
-	return &Inbox{root: root, busy: map[string]bool{}}, nil
+	return &Inbox{root: root}, nil
 }
 
 // abandoned recognizes a file that Save left behind. A recent one can belong
@@ -143,15 +140,11 @@ func CheckName(name string) error {
 	return nil
 }
 
-// Offset is how much of an interrupted file is already here.
+// Offset is how much of an interrupted file is already here. It is a hint:
+// Save checks it again when it owns the file.
 func (in *Inbox) Offset(sum []byte) int64 {
-	name := resumableName(sum)
-	if !in.lock(name) {
-		return 0
-	}
-	defer in.unlock(name)
-	info, err := in.root.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() {
+	info, err := in.root.Lstat(resumableName(sum))
+	if err != nil || !reusable(info) {
 		return 0
 	}
 	return info.Size()
@@ -161,20 +154,35 @@ func (in *Inbox) Offset(sum []byte) int64 {
 // continue it, whatever the file is called.
 func resumableName(sum []byte) string { return partialPrefix + hex.EncodeToString(sum) }
 
-func (in *Inbox) lock(name string) bool {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	if in.busy[name] {
-		return false
-	}
-	in.busy[name] = true
-	return true
+// reusable reports that nothing else points to an unfinished file. After a
+// crash at the wrong moment it can be the same file as a finished one, which
+// must never be written again.
+func reusable(info fs.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && info.Mode().IsRegular() && st.Nlink == 1
 }
 
-func (in *Inbox) unlock(name string) {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	delete(in.busy, name)
+// openResumable opens the unfinished file of a checksum and locks it until it
+// is closed. It returns nil when another transfer owns it, in this receiver
+// or in another one with the same inbox.
+func (in *Inbox) openResumable(name string) *os.File {
+	if info, err := in.root.Lstat(name); err == nil && !reusable(info) {
+		_ = in.root.Remove(name)
+	}
+	f, err := in.root.OpenFile(name, os.O_RDWR|os.O_CREATE|syscall.O_NONBLOCK, 0o600)
+	if err != nil {
+		return nil
+	}
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+		// The previous owner can have finished it between the open and the lock.
+		opened, errOpened := f.Stat()
+		named, errNamed := in.root.Lstat(name)
+		if errOpened == nil && errNamed == nil && os.SameFile(opened, named) && reusable(opened) {
+			return f
+		}
+	}
+	f.Close()
+	return nil
 }
 
 // File is what a sender announces about a file.
@@ -197,19 +205,26 @@ func (in *Inbox) Save(file File, r io.Reader) (string, error) {
 	if file.Size < 0 || file.Offset < 0 || file.Offset > file.Size {
 		return "", ErrOffset
 	}
-	partial, flags, keep := partialPrefix+rand.Text(), os.O_RDWR|os.O_CREATE|os.O_EXCL, false
-	if name := resumableName(file.Sum); file.Size >= ResumeSize && in.lock(name) {
-		defer in.unlock(name)
-		partial, flags, keep = name, os.O_RDWR|os.O_CREATE, true
-	} else if file.Offset > 0 {
-		return "", ErrOffset
+	var f *os.File
+	partial, keep := resumableName(file.Sum), false
+	if file.Size >= ResumeSize {
+		f = in.openResumable(partial)
+		keep = f != nil
 	}
-	f, err := in.root.OpenFile(partial, flags, 0o600)
-	if err != nil {
-		return "", err
+	if f == nil {
+		if file.Offset > 0 {
+			return "", ErrOffset
+		}
+		partial = partialPrefix + rand.Text()
+		var err error
+		if f, err = in.root.OpenFile(partial, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600); err != nil {
+			return "", err
+		}
 	}
+	// Closing releases the lock, so it comes after everything else.
+	defer f.Close()
 	complete, err := receive(f, file, r)
-	if err := errors.Join(err, f.Close()); err != nil {
+	if err != nil {
 		// An incomplete file can be continued later. Any other cannot be used.
 		if complete || !keep {
 			_ = in.root.Remove(partial)
