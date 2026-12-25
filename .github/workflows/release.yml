@@ -78,3 +78,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+      - name: Move the stable branch to this release
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: gh api --method PATCH "repos/$GH_REPO/git/refs/heads/stable" -f sha="$GITHUB_SHA" -F force=false
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
