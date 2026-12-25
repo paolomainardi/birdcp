@@ -43,19 +43,14 @@ func (c *Client) Dir(ctx context.Context, dir string, progress Progress, problem
 	}
 	var items []item
 	var total int64
-	err = filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
-		rel, relErr := filepath.Rel(root, p)
-		if relErr != nil {
-			return relErr
-		}
-		rel = filepath.ToSlash(rel)
+	err = fs.WalkDir(tree.FS(), ".", func(rel string, e fs.DirEntry, err error) error {
 		switch {
-		case err != nil && p == root:
+		case err != nil && rel == ".":
 			return err
 		case err != nil:
 			problem(rel, reason(err))
 			return nil
-		case p == root:
+		case rel == ".":
 		case e.IsDir():
 			items = append(items, item{rel, true})
 		case e.Type().IsRegular():
