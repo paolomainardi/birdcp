@@ -1,0 +1,38 @@
+version: "2"
+linters:
+  enable:
+    - bodyclose
+    - errorlint
+    - gocritic
+    - gosec
+    - misspell
+    - modernize
+    - nolintlint
+    - revive
+    - unconvert
+    - unparam
+  settings:
+    errcheck:
+      exclude-functions:
+        - (*os.Root).Remove
+    gosec:
+      excludes:
+        - G104 # duplicates errcheck
+        - G204 # commands run with argument lists, never through a shell
+        - G304 # opening files the user names is what this tool does
+        - G602 # false positives after a length check
+        - G703 # the paths come from the user's own environment
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters: [gosec, errcheck]
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/paolomainardi/birddrop

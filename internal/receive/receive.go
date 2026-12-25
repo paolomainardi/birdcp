@@ -1,0 +1,171 @@
+// Package receive accepts files from the user's own devices.
+package receive
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json/v2"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"strings"
+	"time"
+
+	"github.com/paolomainardi/birddrop/internal/devices"
+	"github.com/paolomainardi/birddrop/internal/inbox"
+)
+
+// DefaultPort is the TCP port the receiver listens on.
+const DefaultPort = 44144
+
+const (
+	maxTransfers = 4
+	idleTimeout  = time.Minute
+)
+
+// Reply is the answer to a stored file.
+type Reply struct {
+	Name string `json:"name"`
+}
+
+// Server is the receiving side of birddrop.
+type Server struct {
+	Inbox *inbox.Inbox
+	// Authorize returns the user's device at an address, or an error.
+	Authorize func(context.Context, netip.Addr) (devices.Device, error)
+	// Received is called after a file is stored. It may be nil.
+	Received func(from devices.Device, name string)
+	Log      *slog.Logger
+	// MaxSize is the largest accepted file in bytes. Zero means no limit.
+	MaxSize int64
+}
+
+// Handler returns the HTTP handler of the receiver.
+func (s *Server) Handler() http.Handler {
+	slots := make(chan struct{}, maxTransfers)
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /v1/files/{name}", func(w http.ResponseWriter, r *http.Request) {
+		// Authorization comes first: nothing else is said to other devices.
+		from, ok := s.authorize(w, r)
+		if !ok {
+			return
+		}
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+		default:
+			http.Error(w, "too many transfers at once, try again", http.StatusServiceUnavailable)
+			return
+		}
+		s.store(w, r, from)
+	})
+	return mux
+}
+
+func (s *Server) authorize(w http.ResponseWriter, r *http.Request) (devices.Device, bool) {
+	// WireGuard ties a source address to a peer's key, so the address of the
+	// connection identifies the device. Request headers are never trusted.
+	ap, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err == nil {
+		var d devices.Device
+		if d, err = s.Authorize(r.Context(), ap.Addr().Unmap()); err == nil {
+			return d, true
+		}
+	}
+	s.Log.Warn("refused a sender", "address", r.RemoteAddr, "reason", err)
+	http.Error(w, "this device does not accept files from you", http.StatusForbidden)
+	return devices.Device{}, false
+}
+
+func (s *Server) store(w http.ResponseWriter, r *http.Request, from devices.Device) {
+	name := r.PathValue("name")
+	if r.ContentLength < 0 {
+		http.Error(w, "the file size is missing", http.StatusLengthRequired)
+		return
+	}
+	if s.MaxSize > 0 && r.ContentLength > s.MaxSize {
+		http.Error(w, "the file is larger than this device accepts", http.StatusRequestEntityTooLarge)
+		return
+	}
+	sum, err := ParseDigest(r.Header.Get("Content-Digest"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	body := &idleReader{r: r, rc: http.NewResponseController(w)}
+	saved, err := s.Inbox.Save(name, body, r.ContentLength, sum)
+	switch {
+	case errors.Is(err, inbox.ErrBadName), errors.Is(err, inbox.ErrChecksum), errors.Is(err, inbox.ErrSize):
+		s.Log.Warn("refused a file", "from", from.Name, "reason", err)
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	case err != nil:
+		s.Log.Error("could not store a file", "from", from.Name, "file", name, "error", err)
+		http.Error(w, "the receiver could not store the file", http.StatusInternalServerError)
+		return
+	}
+	s.Log.Info("received a file", "from", from.Name, "file", saved, "bytes", r.ContentLength)
+	if s.Received != nil {
+		s.Received(from, saved)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.MarshalWrite(w, Reply{Name: saved})
+}
+
+// Serve handles requests on l until ctx is done.
+func (s *Server) Serve(ctx context.Context, l net.Listener) error {
+	srv := &http.Server{
+		Handler:           s.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       idleTimeout,
+		MaxHeaderBytes:    16 << 10,
+		ErrorLog:          slog.NewLogLogger(s.Log.Handler(), slog.LevelDebug),
+	}
+	stop := context.AfterFunc(ctx, func() { srv.Close() })
+	defer stop()
+	err := srv.Serve(l)
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+// idleReader ends a transfer that sends nothing for idleTimeout, without
+// limiting how long a large file may take.
+type idleReader struct {
+	r  *http.Request
+	rc *http.ResponseController
+}
+
+func (i *idleReader) Read(p []byte) (int, error) {
+	// Some test writers do not support deadlines; real connections do.
+	_ = i.rc.SetReadDeadline(time.Now().Add(idleTimeout))
+	return i.r.Body.Read(p)
+}
+
+// FormatDigest writes a SHA-256 sum as a Content-Digest value (RFC 9530).
+func FormatDigest(sum []byte) string {
+	return "sha-256=:" + base64.StdEncoding.EncodeToString(sum) + ":"
+}
+
+// ParseDigest reads a value written by FormatDigest.
+func ParseDigest(value string) ([]byte, error) {
+	errDigest := errors.New("the file checksum is missing or invalid")
+	enc, ok := strings.CutPrefix(value, "sha-256=:")
+	if !ok {
+		return nil, errDigest
+	}
+	enc, ok = strings.CutSuffix(enc, ":")
+	if !ok {
+		return nil, errDigest
+	}
+	sum, err := base64.StdEncoding.DecodeString(enc)
+	if err != nil || len(sum) != sha256.Size {
+		return nil, errDigest
+	}
+	return sum, nil
+}

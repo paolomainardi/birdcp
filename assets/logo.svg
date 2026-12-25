@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="t">
+  <title id="t">birddrop</title>
+  <rect width="128" height="128" rx="30" fill="#12343b"/>
+  <!-- A drop falling into an open tray -->
+  <path d="M64 18c11 16 20 27 20 39a20 20 0 0 1-40 0c0-12 9-23 20-39z" fill="#5eead4"/>
+  <path d="M53 57a11 11 0 0 0 11 11" fill="none" stroke="#12343b" stroke-width="5" stroke-linecap="round"/>
+  <path d="M26 74v18a14 14 0 0 0 14 14h48a14 14 0 0 0 14-14V74" fill="none" stroke="#f0fdfa" stroke-width="9" stroke-linecap="round"/>
+  <path d="M50 89h28" stroke="#5eead4" stroke-width="7" stroke-linecap="round"/>
+</svg>

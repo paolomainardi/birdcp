@@ -1,0 +1,152 @@
+// Package inbox stores received files in one directory.
+//
+// Every file operation goes through os.Root, so a file can never be written
+// outside the inbox, and an existing file is never overwritten.
+package inbox
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Errors a sender can cause.
+var (
+	ErrBadName  = errors.New("invalid file name")
+	ErrChecksum = errors.New("the received file does not match its checksum")
+	ErrSize     = errors.New("the received file does not match its announced size")
+)
+
+const (
+	partialPrefix = ".birddrop-partial-"
+	maxNameBytes  = 255
+	maxCopies     = 10_000
+)
+
+// Inbox is a directory that receives files.
+type Inbox struct {
+	root *os.Root
+}
+
+// DefaultDir is ~/Downloads/birddrop.
+func DefaultDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, "Downloads", "birddrop"), nil
+}
+
+// Open creates the directory if needed and removes unfinished transfers left
+// by an earlier run.
+func Open(dir string) (*Inbox, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		root.Close()
+		return nil, err
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), partialPrefix) {
+			_ = root.Remove(e.Name())
+		}
+	}
+	return &Inbox{root: root}, nil
+}
+
+// Close releases the directory.
+func (in *Inbox) Close() error { return in.root.Close() }
+
+// CheckName reports whether a name sent by a peer is a plain, safe file name.
+func CheckName(name string) error {
+	switch {
+	case name == "", name == ".", name == "..",
+		len(name) > maxNameBytes,
+		!utf8.ValidString(name),
+		strings.ContainsAny(name, `/\`),
+		strings.HasPrefix(name, partialPrefix),
+		strings.ContainsFunc(name, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) }):
+		return ErrBadName
+	}
+	return nil
+}
+
+// Save writes size bytes from r under name and returns the name used. When
+// name is taken, a number is added: "photo.jpg" becomes "photo (1).jpg". The
+// file appears under its final name only after its checksum is verified.
+func (in *Inbox) Save(name string, r io.Reader, size int64, sum []byte) (string, error) {
+	if err := CheckName(name); err != nil {
+		return "", err
+	}
+	partial := partialPrefix + rand.Text()
+	f, err := in.root.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
+	defer in.root.Remove(partial)
+
+	h := sha256.New()
+	// One extra byte is enough to notice a body longer than announced.
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(r, size+1))
+	if err == nil {
+		err = f.Sync()
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
+		return "", err
+	}
+	if n != size {
+		return "", ErrSize
+	}
+	if !bytes.Equal(h.Sum(nil), sum) {
+		return "", ErrChecksum
+	}
+	return in.publish(partial, name)
+}
+
+// publish gives the finished file its final name. A hard link fails when the
+// name exists, which makes "never overwrite" safe with parallel transfers.
+func (in *Inbox) publish(partial, name string) (string, error) {
+	for i := range maxCopies {
+		candidate := numbered(name, i)
+		err := in.root.Link(partial, candidate)
+		if err == nil {
+			return candidate, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("too many files named %q", name)
+}
+
+func numbered(name string, i int) string {
+	if i == 0 {
+		return name
+	}
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	if stem == "" { // a dot file such as ".env"
+		stem, ext = name, ""
+	}
+	suffix := fmt.Sprintf(" (%d)", i) + ext
+	for len(stem)+len(suffix) > maxNameBytes && stem != "" {
+		_, w := utf8.DecodeLastRuneInString(stem)
+		stem = stem[:len(stem)-w]
+	}
+	return stem + suffix
+}

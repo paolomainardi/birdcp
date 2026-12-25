@@ -1,0 +1,126 @@
+// Package devices stores the list of devices that belong to the signed-in user.
+//
+// The list is a snapshot taken by `birddrop login`. It holds names and
+// addresses only, never a credential.
+package devices
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/paolomainardi/birddrop/internal/netbird"
+)
+
+// Device is one of the user's own devices.
+type Device struct {
+	Name string     `json:"name"`
+	IP   netip.Addr `json:"ip"`
+	OS   string     `json:"os,omitempty"`
+}
+
+// Snapshot is the saved list of the user's devices on one NetBird network.
+type Snapshot struct {
+	Owner         string    `json:"owner"`
+	UserID        string    `json:"userId"`
+	ManagementURL string    `json:"managementUrl"`
+	CreatedAt     time.Time `json:"createdAt"`
+	Devices       []Device  `json:"devices"`
+}
+
+// ErrNoSnapshot means `birddrop login` has not run on this device.
+var ErrNoSnapshot = errors.New("no device list yet: run `birddrop login`")
+
+// DefaultPath is where the snapshot is stored.
+func DefaultPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "birddrop", "devices.json"), nil
+}
+
+// Load reads a snapshot.
+func Load(path string) (*Snapshot, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNoSnapshot
+	}
+	if err != nil {
+		return nil, err
+	}
+	var s Snapshot
+	if err := json.Unmarshal(data, &s); err != nil {
+		return nil, fmt.Errorf("%s is damaged, run `birddrop login` again: %w", path, err)
+	}
+	return &s, nil
+}
+
+// Save writes the snapshot atomically, readable only by the current user.
+func (s *Snapshot) Save(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	data, err := json.Marshal(s, json.Deterministic(true))
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".devices-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// ByIP returns the device with the given address.
+func (s *Snapshot) ByIP(addr netip.Addr) (Device, bool) {
+	i := slices.IndexFunc(s.Devices, func(d Device) bool { return d.IP == addr.Unmap() })
+	if i < 0 {
+		return Device{}, false
+	}
+	return s.Devices[i], true
+}
+
+// ByName returns the device with the given name, ignoring case.
+func (s *Snapshot) ByName(name string) (Device, bool) {
+	i := slices.IndexFunc(s.Devices, func(d Device) bool { return strings.EqualFold(d.Name, name) })
+	if i < 0 {
+		return Device{}, false
+	}
+	return s.Devices[i], true
+}
+
+// Verify checks that a device from the snapshot is the same device the live
+// NetBird status reports at that address, on the same network.
+func (s *Snapshot) Verify(st *netbird.Status, d Device) error {
+	if !sameURL(st.Management.URL, s.ManagementURL) {
+		return fmt.Errorf("this device is now on another NetBird network (%s): run `birddrop login`", st.Management.URL)
+	}
+	p, ok := st.Peer(d.IP)
+	if !ok {
+		return fmt.Errorf("%s (%s) is not reachable from this device", d.Name, d.IP)
+	}
+	if p.Label() != strings.ToLower(d.Name) {
+		return fmt.Errorf("%s is now %q in NetBird: run `birddrop login`", d.IP, p.Label())
+	}
+	return nil
+}
+
+func sameURL(a, b string) bool {
+	return strings.TrimSuffix(a, "/") == strings.TrimSuffix(b, "/")
+}
