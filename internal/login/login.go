@@ -213,11 +213,13 @@ func (c *client) ownDevices(ctx context.Context, management *url.URL, token stri
 			continue
 		}
 		addr, err := netip.ParseAddr(p.IP)
-		if err != nil || p.Name == "" || strings.ContainsFunc(p.Name, isControl) {
+		// The API calls it a label but returns the full DNS name.
+		name := netbird.Label(p.Name)
+		if err != nil || name == "" || strings.ContainsFunc(name, isControl) {
 			continue
 		}
 		snap.Devices = append(snap.Devices, devices.Device{
-			Name: strings.ToLower(p.Name), IP: addr.Unmap(), OS: strings.TrimSpace(p.OS),
+			Name: name, IP: addr.Unmap(), OS: strings.TrimSpace(p.OS),
 		})
 	}
 	slices.SortFunc(snap.Devices, func(a, b devices.Device) int { return cmp.Compare(a.Name, b.Name) })

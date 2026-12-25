@@ -84,9 +84,12 @@ func (s *Status) Peer(addr netip.Addr) (Peer, bool) {
 	return Peer{}, false
 }
 
-// Label is the first label of the peer's DNS name, for example "laptop".
-func (p Peer) Label() string {
-	label, _, _ := strings.Cut(p.FQDN, ".")
+// Label is the short name of the peer, for example "laptop".
+func (p Peer) Label() string { return Label(p.FQDN) }
+
+// Label is the first label of a DNS name, in lower case.
+func Label(fqdn string) string {
+	label, _, _ := strings.Cut(fqdn, ".")
 	return strings.ToLower(label)
 }
 

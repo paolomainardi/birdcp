@@ -57,9 +57,9 @@ func fakeServer(t *testing.T, tokenReplies ...string) *httptest.Server {
 	}
 	mux.HandleFunc("GET /api/users/current", api(`{"id":"u1","email":"ada@example.com"}`))
 	mux.HandleFunc("GET /api/peers", api(`[
-		{"dns_label":"laptop","ip":"100.90.1.2","user_id":"u1","os":"Darwin"},
-		{"dns_label":"Desktop","ip":"100.90.1.3","user_id":"u1","os":"Linux"},
-		{"dns_label":"coworker","ip":"100.90.1.4","user_id":"u2","os":"Linux"},
+		{"dns_label":"laptop.nb.example","ip":"100.90.1.2","user_id":"u1","os":"Darwin"},
+		{"dns_label":"Desktop.nb.example","ip":"100.90.1.3","user_id":"u1","os":"Linux"},
+		{"dns_label":"coworker.nb.example","ip":"100.90.1.4","user_id":"u2","os":"Linux"},
 		{"dns_label":"server","ip":"100.90.1.5","user_id":"","os":"Linux"}]`))
 	return srv
 }
