@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -63,11 +64,22 @@ func Open(dir string) (*Inbox, error) {
 		return nil, err
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), partialPrefix) {
+		if abandoned(e) {
 			_ = root.Remove(e.Name())
 		}
 	}
 	return &Inbox{root: root}, nil
+}
+
+// abandoned recognizes a file that Save left behind. A recent one can belong
+// to another receiver that is still writing it.
+func abandoned(e fs.DirEntry) bool {
+	id, ok := strings.CutPrefix(e.Name(), partialPrefix)
+	if !ok || len(id) != len(rand.Text()) || !e.Type().IsRegular() {
+		return false
+	}
+	info, err := e.Info()
+	return err == nil && time.Since(info.ModTime()) > time.Hour
 }
 
 // Close releases the directory.

@@ -23,7 +23,7 @@ The `:` marks the device and is required.
 
 A device can be a full name, a part of a name that matches only one device, or a NetBird IP.
 
-Exit code `0` means everything arrived. `1` means something failed: files marked `✓` did arrive, so send only the ones marked `✗` again. A second copy never overwrites; it creates `report (1).pdf`. `2` means the command was wrong and nothing was sent.
+Exit code `0` means everything arrived. `1` means something failed: files marked `✓` did arrive, so send only the ones marked `✗` again. After a broken connection a file marked `✗` can still have arrived; sending it again is safe, because a second copy never overwrites and becomes `report (1).pdf`. `2` means the command was wrong and nothing was sent.
 
 ## Limits
 

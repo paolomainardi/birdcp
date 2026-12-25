@@ -27,7 +27,7 @@ func setup(t *testing.T) {
 	}
 	script := `#!/bin/sh
 cat <<'JSON'
-{"daemonStatus":"Connected","netbirdIp":"127.0.0.1/8","management":{"url":"https://nb.example"},
+{"daemonStatus":"Connected","netbirdIp":"127.0.0.1/8","management":{"url":"https://nb.example","connected":true},
  "peers":{"details":[
   {"fqdn":"desktop.nb.example","netbirdIp":"127.0.0.2","status":"Connected"},
   {"fqdn":"coworker.nb.example","netbirdIp":"127.0.0.3","status":"Connected"},

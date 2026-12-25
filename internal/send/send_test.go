@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/paolomainardi/birdcp/internal/devices"
@@ -140,5 +141,35 @@ func TestDirReportsEachProblem(t *testing.T) {
 	sent, err := c.Dir(t.Context(), src, nil, func(name string, _ error) { failed = append(failed, name) })
 	if err != nil || sent.Files != 1 || strings.Join(failed, ",") != "big" {
 		t.Fatalf("sent = %+v, %v, failed %v", sent, err, failed)
+	}
+}
+
+func TestDirThroughALink(t *testing.T) {
+	c, inboxDir := receiver(t, true, 0)
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "a.txt"), []byte("a"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "photos")
+	if err := os.Symlink(src, link); err != nil {
+		t.Fatal(err)
+	}
+	sent, err := c.Dir(t.Context(), link, nil, func(name string, err error) { t.Errorf("%s: %v", name, err) })
+	if err != nil || sent.Name != "photos" || sent.Files != 1 {
+		t.Fatalf("sent = %+v, %v", sent, err)
+	}
+	if _, err := os.Stat(filepath.Join(inboxDir, "photos", "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNamedPipeIsRefused(t *testing.T) {
+	c, _ := receiver(t, true, 0)
+	pipe := filepath.Join(t.TempDir(), "pipe")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.File(t.Context(), pipe, nil); err == nil || !strings.Contains(err.Error(), "regular") {
+		t.Fatalf("err = %v", err)
 	}
 }

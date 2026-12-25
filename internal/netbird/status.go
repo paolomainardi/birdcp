@@ -19,7 +19,8 @@ type Status struct {
 	// IP is the local interface address with its prefix, for example 100.64.0.1/16.
 	IP         string `json:"netbirdIp"`
 	Management struct {
-		URL string `json:"url"`
+		URL       string `json:"url"`
+		Connected bool   `json:"connected"`
 	} `json:"management"`
 	Peers struct {
 		Details []Peer `json:"details"`

@@ -8,7 +8,7 @@ device() { # home, name, address
   cat > "$1/bin/netbird" <<SH
 #!/bin/sh
 cat <<'JSON'
-{"daemonStatus":"Connected","netbirdIp":"$3/8","management":{"url":"https://nb.example"},"peers":{"details":[
+{"daemonStatus":"Connected","netbirdIp":"$3/8","management":{"url":"https://nb.example","connected":true},"peers":{"details":[
 {"fqdn":"laptop.nb.example","netbirdIp":"127.0.0.3","status":"Connecting"},
 {"fqdn":"macbook.nb.example","netbirdIp":"127.0.0.1","status":"Connected"},
 {"fqdn":"desktop.nb.example","netbirdIp":"127.0.0.2","status":"Connected"}]}}

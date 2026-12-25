@@ -37,12 +37,32 @@ func New(addr netip.AddrPort) *Client {
 		http: &http.Client{
 			// No proxy and no redirect: files go to this address only.
 			Transport: &http.Transport{
-				DialContext:           (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
+				DialContext:           dial,
+				ResponseHeaderTimeout: 2 * time.Minute,
 				ExpectContinueTimeout: 30 * time.Second,
 			},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}
+}
+
+// dial connects with a limit on how long one write can wait, so a receiver
+// that stops reading cannot hold the sender forever.
+func dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	conn, err := (&net.Dialer{Timeout: 15 * time.Second}).DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+	return stallConn{conn}, nil
+}
+
+type stallConn struct{ net.Conn }
+
+func (c stallConn) Write(p []byte) (int, error) {
+	if err := c.SetWriteDeadline(time.Now().Add(time.Minute)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(p)
 }
 
 // Progress is told how much of a stage is done. It may be nil.
@@ -64,14 +84,10 @@ func (c *Client) File(ctx context.Context, path string, progress Progress) (Sent
 
 // put sends the file at path under the name target, with "/" separators.
 func (c *Client) put(ctx context.Context, path, target string, progress Progress) (Sent, error) {
-	f, err := os.Open(path)
+	// Check first: opening a named pipe would wait for a writer.
+	info, err := os.Stat(path)
 	if err != nil {
 		return Sent{}, reason(err)
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return Sent{}, err
 	}
 	if info.IsDir() {
 		return Sent{}, ErrIsDir
@@ -79,6 +95,11 @@ func (c *Client) put(ctx context.Context, path, target string, progress Progress
 	if !info.Mode().IsRegular() {
 		return Sent{}, errors.New("is not a regular file")
 	}
+	f, err := os.Open(path)
+	if err != nil {
+		return Sent{}, reason(err)
+	}
+	defer f.Close()
 	if progress == nil {
 		progress = func(string, int64, int64) {}
 	}

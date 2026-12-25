@@ -28,25 +28,30 @@ func (c *Client) Dir(ctx context.Context, dir string, progress Progress, problem
 	if err != nil {
 		return sent, err
 	}
+	// WalkDir does not enter a link, so walk the folder it points to.
+	root, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return sent, reason(err)
+	}
 	type item struct {
 		path, rel string
 		dir       bool
 	}
 	var items []item
 	var total int64
-	err = filepath.WalkDir(abs, func(p string, e fs.DirEntry, err error) error {
-		rel, relErr := filepath.Rel(abs, p)
+	err = filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+		rel, relErr := filepath.Rel(root, p)
 		if relErr != nil {
 			return relErr
 		}
 		rel = filepath.ToSlash(rel)
 		switch {
-		case err != nil && p == abs:
+		case err != nil && p == root:
 			return err
 		case err != nil:
 			problem(rel, reason(err))
 			return nil
-		case p == abs:
+		case p == root:
 		case e.IsDir():
 			items = append(items, item{p, rel, true})
 		case e.Type().IsRegular():

@@ -124,6 +124,10 @@ func (s *Snapshot) Verify(st *netbird.Status, d Device) error {
 	if !sameURL(st.Management.URL, s.ManagementURL) {
 		return fmt.Errorf("this device is now on another NetBird network (%s): run `birdcp login`", st.Management.URL)
 	}
+	// Without it, the client does not learn that a device was removed.
+	if !st.Management.Connected {
+		return errors.New("NetBird has lost its management server: check `netbird status`")
+	}
 	p, ok := st.Peer(d.IP)
 	if !ok {
 		return fmt.Errorf("%s (%s) is not reachable from this device", d.Name, d.IP)

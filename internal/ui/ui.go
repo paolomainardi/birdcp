@@ -158,6 +158,7 @@ func (b *Bar) Update(stage string, done, total int64) {
 }
 
 func (b *Bar) line(done, total int64, elapsed time.Duration) string {
+	done = min(done, total) // the file can grow while it is read
 	full := int(done * barWidth / total)
 	bar := b.u.Accent(strings.Repeat("━", full)) + b.u.Dim(strings.Repeat("─", barWidth-full))
 	detail := b.stage

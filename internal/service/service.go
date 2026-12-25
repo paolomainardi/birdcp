@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -52,8 +53,9 @@ func Install(ctx context.Context, args []string) (string, error) {
 		return "", err
 	}
 	if runtime.GOOS == "darwin" {
-		// Replaces a running copy; it fails when there is none.
-		_ = run(ctx, "launchctl", "bootout", domain()+"/"+label)
+		if err := unload(ctx); err != nil {
+			return path, err
+		}
 		return path, run(ctx, "launchctl", "bootstrap", domain(), path)
 	}
 	if err := run(ctx, "systemctl", "--user", "daemon-reload"); err != nil {
@@ -75,7 +77,9 @@ func Uninstall(ctx context.Context) error {
 		return errors.New("the service is not installed")
 	}
 	if runtime.GOOS == "darwin" {
-		_ = run(ctx, "launchctl", "bootout", domain()+"/"+label)
+		if err := unload(ctx); err != nil {
+			return err
+		}
 		return os.Remove(path)
 	}
 	if err := run(ctx, "systemctl", "--user", "disable", "--now", unitName); err != nil {
@@ -85,6 +89,24 @@ func Uninstall(ctx context.Context) error {
 		return err
 	}
 	return run(ctx, "systemctl", "--user", "daemon-reload")
+}
+
+// unload stops the launchd job, if there is one, and waits until it is gone:
+// launchd refuses to load a job again while the old one is ending.
+func unload(ctx context.Context) error {
+	job := domain() + "/" + label
+	loaded := func() bool { return run(ctx, "launchctl", "print", job) == nil }
+	if !loaded() {
+		return nil
+	}
+	err := run(ctx, "launchctl", "bootout", job)
+	for range 50 {
+		if !loaded() {
+			return nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return errors.Join(errors.New("the running service did not stop"), err)
 }
 
 func definitionPath(goos string) (string, error) {

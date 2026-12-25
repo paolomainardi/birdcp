@@ -59,7 +59,7 @@ func TestVerify(t *testing.T) {
 	desktop := s.Find("desktop")[0]
 	status := func(mgmt, fqdn string) *netbird.Status {
 		st := &netbird.Status{IP: "100.90.1.2/16"}
-		st.Management.URL = mgmt
+		st.Management.URL, st.Management.Connected = mgmt, true
 		st.Peers.Details = []netbird.Peer{{FQDN: fqdn, IP: "100.90.1.3", Status: "Connected"}}
 		return st
 	}
@@ -83,5 +83,15 @@ func TestFind(t *testing.T) {
 		if got := s.Find(name); len(got) != want {
 			t.Errorf("Find(%q) = %v, want %d", name, got, want)
 		}
+	}
+}
+
+func TestVerifyNeedsTheManagementServer(t *testing.T) {
+	s := snapshot()
+	st := &netbird.Status{IP: "100.90.1.2/16"}
+	st.Management.URL = s.ManagementURL
+	st.Peers.Details = []netbird.Peer{{FQDN: "desktop.nb.example", IP: "100.90.1.3"}}
+	if err := s.Verify(st, s.Find("desktop")[0]); err == nil {
+		t.Fatal("accepted while the management server is away")
 	}
 }

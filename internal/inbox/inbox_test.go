@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func open(t *testing.T) (*Inbox, string) {
@@ -86,18 +87,34 @@ func TestSaveLeavesNothingAfterAFailure(t *testing.T) {
 	}
 }
 
-func TestOpenRemovesUnfinishedTransfers(t *testing.T) {
+func TestOpenRemovesOnlyAbandonedTransfers(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, partialPrefix+"old"), nil, 0o600); err != nil {
-		t.Fatal(err)
+	id := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	old := time.Now().Add(-2 * time.Hour)
+	for name, at := range map[string]time.Time{
+		partialPrefix + id:           old,
+		partialPrefix + id[1:] + "2": time.Now(), // still being written
+		partialPrefix + "backup":     old,        // not ours
+		"notes" + partialPrefix + id: old,
+	} {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
 	}
 	in, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer in.Close()
-	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
-		t.Fatalf("left behind: %v", entries)
+	if entries, _ := os.ReadDir(dir); len(entries) != 3 {
+		t.Fatalf("left: %v", entries)
+	}
+	if _, err := os.Stat(filepath.Join(dir, partialPrefix+id)); err == nil {
+		t.Fatal("the abandoned transfer is still there")
 	}
 }
 
