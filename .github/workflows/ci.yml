@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+      - run: go test -race -coverprofile=coverage.out ./...
+      - name: Install, replace and remove the launchd service
+        if: runner.os == 'macOS'
+        run: |
+          go build -o "$RUNNER_TEMP/birdcp" ./cmd/birdcp
+          running() { pgrep -f "birdcp receive" > /dev/null; }
+          "$RUNNER_TEMP/birdcp" service install
+          sleep 2 && running
+          "$RUNNER_TEMP/birdcp" service install
+          sleep 2 && running
+          "$RUNNER_TEMP/birdcp" service uninstall
+          if running; then echo "still running" && exit 1; fi
+          if "$RUNNER_TEMP/birdcp" service uninstall; then echo "removed twice" && exit 1; fi
+      - run: go tool cover -func=coverage.out | tail -n 1 >> "$GITHUB_STEP_SUMMARY"
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with:
+          version: v2.16.0
+          skip-cache: true
+      - run: go mod tidy -diff
+      - run: sh scripts/changelog_test.sh
+      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.7
+          args: release --snapshot --clean --skip=sbom
+      - run: ./dist/birdcp_linux_amd64_v1/birdcp version

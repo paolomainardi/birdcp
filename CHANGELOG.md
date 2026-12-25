@@ -1,0 +1,17 @@
+# Changelog
+
+This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and versions follow [Semantic Versioning](https://semver.org).
+
+## [Unreleased]
+
+### Added
+
+- `birdcp login` signs in to NetBird and saves the list of your own devices.
+- `birdcp devices` lists your devices.
+- `birdcp <file>... <device>:` copies files, or folders with `-r`, to one of your devices.
+- `birdcp receive` receives files from your own devices.
+- `birdcp service` runs the receiver in the background on Linux and macOS.
+- `birdcp completion` prints the completion script for bash, fish and zsh.
+- A skill in `skills/birdcp` teaches AI coding agents to use birdcp.
+
+[Unreleased]: https://github.com/paolomainardi/birdcp/commits/main
