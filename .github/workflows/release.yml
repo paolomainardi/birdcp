@@ -16,6 +16,9 @@ jobs:
     name: Verify
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,16 +26,22 @@ jobs:
           persist-credentials: false
       - name: The tag is on main
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: The commit passed CI on main, on Linux and macOS
+        run: |
+          passed=$(gh run list --workflow ci.yml --branch main --event push \
+            --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
+          if [ "$passed" -eq 0 ]; then
+            echo "::error::CI has not passed on main for $GITHUB_SHA. When it has, run this workflow again."
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: The changelog has notes for this version
         run: sh scripts/changelog.sh notes "${GITHUB_REF_NAME#v}" CHANGELOG.md
 
-  ci:
-    name: CI
-    uses: ./.github/workflows/ci.yml
-
   publish:
     name: Publish
-    needs: [verify, ci]
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: release

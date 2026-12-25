@@ -4,20 +4,21 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_call:
 
 permissions:
   contents: read
 
+# A new commit on a pull request replaces the run of the one before. Runs on
+# main are never cancelled: a release needs the one of its commit.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
-    name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: Test (ubuntu-latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,8 +29,26 @@ jobs:
           check-latest: true
           cache: false
       - run: go test -race -coverprofile=coverage.out ./...
+      - run: go tool cover -func=coverage.out | tail -n 1 >> "$GITHUB_STEP_SUMMARY"
+
+  # Mac runners are scarce. A release pull request changes only the changelog,
+  # and its code is tested on main before the tag.
+  test-macos:
+    name: Test (macos-latest)
+    if: ${{ !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')) }}
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+      - run: go test -race ./...
       - name: Install, replace and remove the launchd service
-        if: runner.os == 'macOS'
         run: |
           go build -o "$RUNNER_TEMP/birdcp" ./cmd/birdcp
           running() { pgrep -f "birdcp receive" > /dev/null; }
@@ -40,7 +59,6 @@ jobs:
           "$RUNNER_TEMP/birdcp" service uninstall
           if running; then echo "still running" && exit 1; fi
           if "$RUNNER_TEMP/birdcp" service uninstall; then echo "removed twice" && exit 1; fi
-      - run: go tool cover -func=coverage.out | tail -n 1 >> "$GITHUB_STEP_SUMMARY"
 
   lint:
     name: Lint
