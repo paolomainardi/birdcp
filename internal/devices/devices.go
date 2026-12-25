@@ -96,13 +96,20 @@ func (s *Snapshot) ByIP(addr netip.Addr) (Device, bool) {
 	return s.Devices[i], true
 }
 
-// ByName returns the device with the given name, ignoring case.
-func (s *Snapshot) ByName(name string) (Device, bool) {
-	i := slices.IndexFunc(s.Devices, func(d Device) bool { return strings.EqualFold(d.Name, name) })
-	if i < 0 {
-		return Device{}, false
+// Find returns the devices a name can mean: the one with exactly that name,
+// or every device whose name contains it. Case is ignored.
+func (s *Snapshot) Find(name string) []Device {
+	name = strings.ToLower(name)
+	var found []Device
+	for _, d := range s.Devices {
+		if d.Name == name {
+			return []Device{d}
+		}
+		if name != "" && strings.Contains(d.Name, name) {
+			found = append(found, d)
+		}
 	}
-	return s.Devices[i], true
+	return found
 }
 
 // Verify checks that a device from the snapshot is the same device the live

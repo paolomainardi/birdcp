@@ -14,8 +14,9 @@
 
 ```console
 $ birddrop send desktop holiday.jpg notes.pdf
-Sent holiday.jpg to desktop
-Sent notes.pdf to desktop
+To desktop
+✓ holiday.jpg     2.4 MB
+✓ notes.pdf     318.0 kB
 ```
 
 The files land in `~/Downloads/birddrop` on the other device.
@@ -51,6 +52,14 @@ birddrop login             # signs in to NetBird and saves the list of your devi
 birddrop service install   # receives files in the background
 ```
 
+For completion of commands, device names and files, add the line for your shell to its startup file:
+
+```sh
+eval "$(birddrop completion bash)"   # ~/.bashrc
+eval "$(birddrop completion zsh)"    # ~/.zshrc, after compinit
+birddrop completion fish | source   # ~/.config/fish/config.fish
+```
+
 `birddrop login` prints a link. Open it in any browser, also on another device.
 
 When you add a new device to NetBird, run `birddrop login` again on the others. Until then they refuse its files.
@@ -59,7 +68,7 @@ When you add a new device to NetBird, run `birddrop login` again on the others. 
 
 | Command                               | What it does                                 |
 | ------------------------------------- | -------------------------------------------- |
-| `birddrop devices`                    | Lists your devices and their status           |
+| `birddrop devices`                    | Lists your devices and which are ready       |
 | `birddrop send <device> <file>...`    | Sends one or more files                      |
 | `birddrop receive`                    | Receives files until you press Ctrl+C        |
 | `birddrop service install\|uninstall` | Starts or removes the background service      |
@@ -71,14 +80,16 @@ When you add a new device to NetBird, run `birddrop login` again on the others. 
 - `-no-notify` turns off desktop notifications.
 - `-port <port>` changes the port. Pass the same `-port` to `send`.
 
+A part of a device name is enough when only one device matches: `birddrop send desk notes.pdf`.
+
 To send a directory, make an archive of it first.
 
 ## If something goes wrong
 
-- **`"desktop" is not one of your devices`**: run `birddrop login` again on this device.
-- **`this device does not accept files from you`**: run `birddrop login` again on the receiving device.
+- **`none of your devices is called "desktop"`**: run `birddrop login` again on this device.
+- **`the other device does not know this one`**: run `birddrop login` again on the receiving device.
 - **`birddrop is not running on the other device`**: run `birddrop service install` there.
-- **The transfer times out**: check that a NetBird access policy allows TCP port `44144`.
+- **`the other device does not answer`**: check that it is on and that a NetBird access policy allows TCP port `44144`.
 - **`this NetBird server does not offer device sign-in`** or **`sign-in discovery`** errors: your server uses its own identity provider. Pass it with `birddrop login -issuer <url> -client-id <id>`.
 
 The log of the background service is in `journalctl --user -u birddrop` on Linux and `~/Library/Logs/birddrop.log` on macOS.

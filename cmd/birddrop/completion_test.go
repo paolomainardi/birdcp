@@ -1,0 +1,70 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func complete(t *testing.T, args ...string) string {
+	t.Helper()
+	var out bytes.Buffer
+	if err := run(t.Context(), append([]string{"__complete"}, args...), &out, &out); err != nil {
+		t.Fatal(err)
+	}
+	var words []string
+	for line := range strings.Lines(out.String()) {
+		word, _, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		words = append(words, word)
+	}
+	return strings.Join(words, " ")
+}
+
+func TestComplete(t *testing.T) {
+	setup(t)
+	for _, tc := range []struct{ args, want string }{
+		{"se", "send service"},
+		{"send|", "laptop desktop tablet"},
+		{"send|de", "desktop"},
+		{"send|-", "-port"},
+		{"send|-port|", ""},
+		{"send|-port|1|de", "desktop"},
+		{"send|-port=1|de", "desktop"},
+		{"send|desktop|", ":files"},
+		{"send|desktop|a.txt|b", ":files"},
+		{"service|", "install uninstall"},
+		{"service|install|-n", "-no-notify"},
+		{"receive|-inbox|", ":files"},
+		{"receive|-no-notify|-m", "-max-size"},
+		{"completion|", "bash fish zsh"},
+		{"nope|", ""},
+	} {
+		if got := complete(t, strings.Split(tc.args, "|")...); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}
+
+// TestCompletionInBash runs the real script in bash with a real binary.
+func TestCompletionInBash(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not installed")
+	}
+	dir := t.TempDir()
+	if out, err := exec.Command("go", "build", "-o", filepath.Join(dir, "birddrop"), ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	setup(t)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	script := `eval "$(birddrop completion bash)"
+COMP_WORDS=(birddrop send de); COMP_CWORD=2; _birddrop; echo "${COMPREPLY[*]}"
+COMP_WORDS=(birddrop send desktop ""); COMP_CWORD=3; _birddrop; echo "files:${#COMPREPLY[@]}"`
+	out, err := exec.Command(bash, "--norc", "-c", script).CombinedOutput()
+	if err != nil || string(out) != "desktop\nfiles:0\n" {
+		t.Fatalf("%v: %q", err, out)
+	}
+}

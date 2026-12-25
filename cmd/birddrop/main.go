@@ -16,9 +16,10 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
-	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"github.com/paolomainardi/birddrop/internal/devices"
 	"github.com/paolomainardi/birddrop/internal/inbox"
@@ -28,26 +29,46 @@ import (
 	"github.com/paolomainardi/birddrop/internal/receive"
 	"github.com/paolomainardi/birddrop/internal/send"
 	"github.com/paolomainardi/birddrop/internal/service"
+	"github.com/paolomainardi/birddrop/internal/ui"
 )
 
 // version is set by the release build.
 var version = ""
 
-const usage = `birddrop sends files between your own NetBird devices.
+type commandHelp struct{ name, args, text string }
 
-Usage:
-  birddrop login                       sign in and save the list of your devices
-  birddrop devices                     list your devices
-  birddrop send <device> <file>...     send files to one of your devices
-  birddrop receive                     receive files until stopped
-  birddrop service install|uninstall   receive files in the background
-  birddrop version                     print the version
+var commandList = []commandHelp{
+	{"send", "<device> <file>...", "send files to one of your devices"},
+	{"devices", "", "list your devices and which are ready"},
+	{"login", "", "sign in and save the list of your devices"},
+	{"receive", "", "receive files until stopped"},
+	{"service", "install|uninstall", "receive files in the background"},
+	{"completion", "bash|fish|zsh", "print the completion script of a shell"},
+	{"version", "", "print the version"},
+}
 
-Run "birddrop <command> -h" for the options of a command.
-`
+func printHelp(w io.Writer) {
+	u := ui.New(w)
+	u.Line(u.Bold("birddrop"), " sends files between your own NetBird devices.")
+	u.Line()
+	u.Line(u.Bold("Commands"))
+	for _, c := range commandList {
+		pad := strings.Repeat(" ", 32-len(c.name)-len(c.args))
+		u.Line("  ", u.Accent(c.name), " ", u.Dim(c.args), pad, c.text)
+	}
+	u.Line()
+	u.Line(u.Bold("Start here"), ", on each device")
+	u.Line("  birddrop login")
+	u.Line("  birddrop service install")
+	u.Line()
+	u.Line(u.Text("Run `birddrop <command> -h` for the options of a command."))
+}
 
-// errUsage means the message was already printed.
-var errUsage = errors.New("usage")
+// These errors mean the message was already printed.
+var (
+	errUsage  = errors.New("usage")
+	errFailed = errors.New("failed")
+)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -57,15 +78,31 @@ func main() {
 	case err == nil, errors.Is(err, flag.ErrHelp):
 	case errors.Is(err, errUsage):
 		os.Exit(2)
+	case errors.Is(err, errFailed):
+		os.Exit(1)
 	default:
-		fmt.Fprintln(os.Stderr, "birddrop:", err)
+		printError(ui.New(os.Stderr), err)
 		os.Exit(1)
 	}
 }
 
+// printError shows an error. The text after ": run" or ": see" is the way out,
+// so it gets its own line.
+func printError(u *ui.UI, err error) {
+	text := err.Error()
+	for _, sep := range []string{": run ", ": see "} {
+		if problem, hint, ok := strings.CutLast(text, sep); ok {
+			u.Fail(problem)
+			u.Hint(strings.TrimPrefix(sep, ": ") + hint)
+			return
+		}
+	}
+	u.Fail(text)
+}
+
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		fmt.Fprint(stderr, usage)
+		printHelp(stderr)
 		return errUsage
 	}
 	name, args := args[0], args[1:]
@@ -80,14 +117,18 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runReceive(ctx, args, stderr)
 	case "service":
 		return runService(ctx, args, stdout, stderr)
+	case "completion":
+		return runCompletion(args, stdout, stderr)
+	case "__complete":
+		return runComplete(args, stdout)
 	case "version", "-version", "--version":
 		fmt.Fprintln(stdout, "birddrop", buildVersion())
 		return nil
 	case "help", "-h", "-help", "--help":
-		fmt.Fprint(stdout, usage)
+		printHelp(stdout)
 		return nil
 	}
-	fmt.Fprintf(stderr, "birddrop: unknown command %q\n\n%s", name, usage)
+	printError(ui.New(stderr), fmt.Errorf("unknown command %q: run `birddrop help`", name))
 	return errUsage
 }
 
@@ -130,7 +171,7 @@ func parse(fs *flag.FlagSet, args []string, minArgs, maxArgs int) error {
 
 func portFlag(fs *flag.FlagSet) *uint16 {
 	port := new(uint16(receive.DefaultPort))
-	fs.Func("port", fmt.Sprintf("TCP port of the receiver (default %d)", receive.DefaultPort), func(s string) error {
+	fs.Func("port", fmt.Sprintf("TCP `port` of the receiver (default %d)", receive.DefaultPort), func(s string) error {
 		n, err := strconv.ParseUint(s, 10, 16)
 		if err != nil || n == 0 {
 			return errors.New("want a number from 1 to 65535")
@@ -141,10 +182,14 @@ func portFlag(fs *flag.FlagSet) *uint16 {
 	return port
 }
 
+func loginFlags(fs *flag.FlagSet) (issuer, clientID *string) {
+	return fs.String("issuer", "", "OpenID Connect issuer (default: the one built into your NetBird server)"),
+		fs.String("client-id", login.DefaultClientID, "OAuth client ID with device sign-in enabled")
+}
+
 func runLogin(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := newFlags("login [options]", stderr)
-	issuer := fs.String("issuer", "", "OpenID Connect issuer (default: the one built into your NetBird server)")
-	clientID := fs.String("client-id", login.DefaultClientID, "OAuth client ID with device sign-in enabled")
+	issuer, clientID := loginFlags(fs)
 	if err := parse(fs, args, 0, 0); err != nil {
 		return err
 	}
@@ -156,46 +201,110 @@ func runLogin(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	if err != nil {
 		return err
 	}
-	snap, err := login.Run(ctx, st, login.Options{Issuer: *issuer, ClientID: *clientID, Out: stdout})
+	u := ui.New(stdout)
+	stop := func() {}
+	snap, err := login.Run(ctx, st, login.Options{
+		Issuer:   *issuer,
+		ClientID: *clientID,
+		Prompt: func(link, code string) {
+			u.Line("Open this link in a browser, on any device:")
+			u.Line()
+			u.Line("  ", u.Accent(link))
+			if code != "" {
+				u.Line("  Code: ", u.Bold(code))
+			}
+			u.Line()
+			stop = u.Spin("Waiting for you to sign in")
+		},
+	})
+	stop()
 	if err != nil {
 		return err
 	}
 	if err := snap.Save(path); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "\nSigned in as %s. Saved %d of your devices:\n\n", snap.Owner, len(snap.Devices))
-	return printDevices(stdout, snap, st)
+	u.OK("Signed in as " + u.Bold(ui.Clean(snap.Owner)))
+	u.Line()
+	return printDevices(ctx, u, snap, st, receive.DefaultPort)
 }
 
 func runDevices(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	if err := parse(newFlags("devices", stderr), args, 0, 0); err != nil {
+	fs := newFlags("devices [options]", stderr)
+	port := portFlag(fs)
+	if err := parse(fs, args, 0, 0); err != nil {
 		return err
 	}
 	snap, st, err := state(ctx)
 	if err != nil {
 		return err
 	}
-	return printDevices(stdout, snap, st)
+	return printDevices(ctx, ui.New(stdout), snap, st, *port)
 }
 
-func printDevices(w io.Writer, snap *devices.Snapshot, st *netbird.Status) error {
+func printDevices(ctx context.Context, u *ui.UI, snap *devices.Snapshot, st *netbird.Status, port uint16) error {
 	local, err := st.LocalAddr()
 	if err != nil {
 		return err
 	}
-	tw := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tADDRESS\tSTATUS")
-	for _, d := range snap.Devices {
-		status := "not reachable"
-		if d.IP == local {
-			status = "this device"
-		} else if p, ok := st.Peer(d.IP); ok && snap.Verify(st, d) == nil {
-			// An idle peer connects on demand, so it is not "offline".
-			status = strings.ToLower(p.Status)
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", d.Name, d.IP, status)
+	type row struct {
+		mark, state string
+		dim         bool
 	}
-	return tw.Flush()
+	rows := make([]row, len(snap.Devices))
+	var wg sync.WaitGroup
+	width := 0
+	for i, d := range snap.Devices {
+		width = max(width, len(d.Name))
+		wg.Go(func() {
+			peer, ok := st.Peer(d.IP)
+			switch {
+			case d.IP == local:
+				rows[i] = row{mark: u.Accent("●"), state: "this device"}
+			case isPhone(d.OS):
+				rows[i] = row{mark: u.Dim("○"), state: "phones are not supported yet", dim: true}
+			case !ok || snap.Verify(st, d) != nil:
+				rows[i] = row{mark: u.Dim("○"), state: "not reachable", dim: true}
+			default:
+				err := probe(ctx, netip.AddrPortFrom(d.IP, port))
+				switch {
+				case err == nil:
+					rows[i] = row{mark: u.Green("●"), state: u.Green("ready")}
+				case errors.Is(err, syscall.ECONNREFUSED):
+					rows[i] = row{mark: u.Yellow("●"), state: "online, birddrop is not running"}
+				case peer.Connected():
+					rows[i] = row{mark: u.Yellow("●"), state: "online, birddrop does not answer"}
+				default:
+					rows[i] = row{mark: u.Dim("○"), state: "offline", dim: true}
+				}
+			}
+		})
+	}
+	wg.Wait()
+	for i, d := range snap.Devices {
+		name := ui.Pad(d.Name, width)
+		if rows[i].dim {
+			u.Line(rows[i].mark, " ", u.Dim(name+"  "+rows[i].state))
+		} else {
+			u.Line(rows[i].mark, " ", u.Bold(name), "  ", rows[i].state)
+		}
+	}
+	return nil
+}
+
+// isPhone reads the OS as NetBird writes it, for example "iOS 18.1".
+func isPhone(system string) bool {
+	system = strings.ToLower(system)
+	return strings.HasPrefix(system, "ios") || strings.HasPrefix(system, "ipados") || strings.HasPrefix(system, "android")
+}
+
+// probe opens and closes a connection to see whether a receiver is there.
+func probe(ctx context.Context, addr netip.AddrPort) error {
+	conn, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "tcp", addr.String())
+	if err != nil {
+		return err
+	}
+	return conn.Close()
 }
 
 func runSend(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -208,10 +317,19 @@ func runSend(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err != nil {
 		return err
 	}
-	d, ok := snap.ByName(fs.Arg(0))
-	if !ok {
-		return fmt.Errorf("%q is not one of your devices: see `birddrop devices`, or run `birddrop login` if it is new", fs.Arg(0))
+	found := snap.Find(fs.Arg(0))
+	switch len(found) {
+	case 0:
+		return fmt.Errorf("none of your devices is called %q: run `birddrop devices` to list them, or `birddrop login` if it is new", fs.Arg(0))
+	case 1:
+	default:
+		names := make([]string, len(found))
+		for i, d := range found {
+			names[i] = d.Name
+		}
+		return fmt.Errorf("%q matches %d devices: %s", fs.Arg(0), len(names), strings.Join(names, ", "))
 	}
+	d := found[0]
 	if local, err := st.LocalAddr(); err == nil && d.IP == local {
 		return fmt.Errorf("%s is this device", d.Name)
 	}
@@ -219,23 +337,45 @@ func runSend(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return err
 	}
 	client := send.New(netip.AddrPortFrom(d.IP, *port))
-	var errs []error
-	for _, path := range fs.Args()[1:] {
-		saved, err := client.File(ctx, path)
+	return sendAll(ctx, client, d.Name, fs.Args()[1:], ui.New(stdout), ui.New(stderr))
+}
+
+const maxNameWidth = 40
+
+func sendAll(ctx context.Context, client *send.Client, device string, paths []string, out, errOut *ui.UI) error {
+	width := 0
+	for _, path := range paths {
+		width = min(max(width, utf8.RuneCountInString(filepath.Base(path))), maxNameWidth)
+	}
+	out.Line(out.Dim("To "), out.Bold(device))
+	failed := false
+	for _, path := range paths {
+		name := ui.Pad(ui.Clean(filepath.Base(path)), width)
+		bar := errOut.Bar(name)
+		start := time.Now()
+		sent, err := client.File(ctx, path, bar.Update)
+		bar.Clear()
+		if ctx.Err() != nil {
+			return errors.New("stopped, the last file was not sent")
+		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", path, err))
-			if ctx.Err() != nil {
-				break
-			}
+			failed = true
+			printError(errOut, fmt.Errorf("%s  %w", name, err))
 			continue
 		}
-		if saved == filepath.Base(path) {
-			fmt.Fprintf(stdout, "Sent %s to %s\n", path, d.Name)
-		} else {
-			fmt.Fprintf(stdout, "Sent %s to %s as %q\n", path, d.Name, saved)
+		detail := fmt.Sprintf("  %9s", ui.Size(sent.Size))
+		if took := time.Since(start); took > time.Second {
+			detail += "  in " + took.Round(time.Second).String()
 		}
+		if sent.Name != filepath.Base(path) {
+			detail += "  saved as " + ui.Clean(sent.Name)
+		}
+		out.OK(name + out.Dim(detail))
 	}
-	return errors.Join(errs...)
+	if failed {
+		return errFailed
+	}
+	return nil
 }
 
 type receiveOptions struct {
@@ -252,8 +392,8 @@ func receiveFlags(fs *flag.FlagSet) (receiveOptions, error) {
 	}
 	return receiveOptions{
 		port:     portFlag(fs),
-		inbox:    fs.String("inbox", dir, "directory for received files"),
-		maxSize:  fs.Int64("max-size", 0, "largest accepted file in bytes, 0 for no limit"),
+		inbox:    fs.String("inbox", dir, "`directory` for received files"),
+		maxSize:  fs.Int64("max-size", 0, "largest accepted file in `bytes`, 0 for no limit"),
 		noNotify: fs.Bool("no-notify", false, "do not show desktop notifications"),
 	}, nil
 }
@@ -268,6 +408,9 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
+	if u := ui.New(stderr); u.Live {
+		log = slog.New(prettyHandler{u})
+	}
 	in, err := inbox.Open(*opts.inbox)
 	if err != nil {
 		return err
@@ -416,10 +559,14 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "Receiving files in the background into %s\nService file: %s\n", dir, path)
+		u := ui.New(stdout)
+		u.OK("Receiving in the background")
+		u.Line(u.Dim("  Files     "), dir)
+		u.Line(u.Dim("  Service   "), path)
 		if devicesPath, err := devices.DefaultPath(); err == nil {
 			if _, err := devices.Load(devicesPath); err != nil {
-				fmt.Fprintln(stdout, "Nothing is accepted yet:", err)
+				u.Warn("Files are refused until you sign in")
+				u.Hint("run `birddrop login`")
 			}
 		}
 		return nil
@@ -430,7 +577,7 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		if err := service.Uninstall(ctx); err != nil {
 			return err
 		}
-		fmt.Fprintln(stdout, "Service removed. Received files are still in your inbox.")
+		ui.New(stdout).OK("Service removed. The files you received are still there.")
 		return nil
 	}
 	newFlags(synopsis, stderr).Usage()

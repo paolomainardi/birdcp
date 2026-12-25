@@ -72,7 +72,7 @@ func TestDevices(t *testing.T) {
 	if err := run(t.Context(), []string{"devices"}, &out, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"this device", "connected", "not reachable"} {
+	for _, want := range []string{"laptop   this device", "desktop  online", "tablet   not reachable"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, out.String())
 		}

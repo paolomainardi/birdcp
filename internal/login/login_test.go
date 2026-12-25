@@ -1,7 +1,6 @@
 package login
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -68,10 +67,10 @@ func run(t *testing.T, srv *httptest.Server, ip string) (string, []string, []tim
 	t.Helper()
 	st := &netbird.Status{IP: ip}
 	st.Management.URL = srv.URL
-	var out bytes.Buffer
+	var out string
 	var waits []time.Duration
 	snap, err := Run(t.Context(), st, Options{
-		Out:        &out,
+		Prompt:     func(link, code string) { out = link + code },
 		HTTPClient: srv.Client(),
 		Sleep: func(_ context.Context, d time.Duration) error {
 			waits = append(waits, d)
@@ -84,7 +83,7 @@ func run(t *testing.T, srv *httptest.Server, ip string) (string, []string, []tim
 			names = append(names, d.Name)
 		}
 	}
-	return out.String(), names, waits, err
+	return out, names, waits, err
 }
 
 const okToken = `{"access_token":"` + accessToken + `"}`

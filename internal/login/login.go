@@ -34,8 +34,9 @@ type Options struct {
 	Issuer string
 	// ClientID is the OAuth client ID. Empty means DefaultClientID.
 	ClientID string
-	// Out receives the sign-in instructions.
-	Out io.Writer
+	// Prompt shows the user the link to open. The code is empty when the link
+	// already contains it.
+	Prompt func(link, code string)
 	// HTTPClient is used for every request. Nil means a client with a timeout.
 	HTTPClient *http.Client
 	// Sleep waits between polls. Nil means a timer bound to the context.
@@ -56,16 +57,13 @@ func Run(ctx context.Context, status *netbird.Status, opts Options) (*devices.Sn
 	if err != nil {
 		return nil, err
 	}
-	c := &client{http: &http.Client{Timeout: 30 * time.Second}, sleep: sleep, out: io.Discard}
+	c := &client{http: &http.Client{Timeout: 30 * time.Second}, sleep: sleep, prompt: opts.Prompt}
 	if opts.HTTPClient != nil {
 		hc := *opts.HTTPClient
 		c.http = &hc
 	}
 	if opts.Sleep != nil {
 		c.sleep = opts.Sleep
-	}
-	if opts.Out != nil {
-		c.out = opts.Out
 	}
 	// Never follow redirects: the token must reach only the hosts checked here.
 	c.http.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -87,9 +85,9 @@ func Run(ctx context.Context, status *netbird.Status, opts Options) (*devices.Sn
 }
 
 type client struct {
-	http  *http.Client
-	sleep func(context.Context, time.Duration) error
-	out   io.Writer
+	http   *http.Client
+	sleep  func(context.Context, time.Duration) error
+	prompt func(link, code string)
 }
 
 type oauthError struct {
@@ -143,11 +141,11 @@ func (c *client) deviceToken(ctx context.Context, issuer *url.URL, clientID stri
 	if _, err := httpsURL(page); err != nil || strings.ContainsFunc(link+auth.UserCode, isControl) {
 		return "", errors.New("device sign-in: invalid verification link or code")
 	}
-	fmt.Fprintf(c.out, "Open this link in a browser and sign in:\n\n  %s\n\n", link)
-	if auth.CompleteURI == "" {
-		fmt.Fprintf(c.out, "Enter the code: %s\n\n", auth.UserCode)
+	code := auth.UserCode
+	if auth.CompleteURI != "" {
+		code = ""
 	}
-	fmt.Fprintln(c.out, "Waiting for the sign-in...")
+	c.prompt(link, code)
 
 	ctx, cancel := context.WithTimeoutCause(ctx, time.Duration(auth.ExpiresIn)*time.Second,
 		errors.New("the sign-in link expired: run `birddrop login` again"))

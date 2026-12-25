@@ -58,11 +58,11 @@ func TestSendAndReceive(t *testing.T) {
 		{"100% città #1?.txt", "odd name"},
 		{"big.bin", strings.Repeat("0123456789", 500_000)},
 	} {
-		saved, err := c.File(t.Context(), file(t, tc.name, tc.body))
-		if err != nil || saved != tc.name {
-			t.Fatalf("%q: saved as %q, %v", tc.name, saved, err)
+		sent, err := c.File(t.Context(), file(t, tc.name, tc.body), nil)
+		if err != nil || sent.Name != tc.name || sent.Size != int64(len(tc.body)) {
+			t.Fatalf("%q: saved as %q, %v", tc.name, sent.Name, err)
 		}
-		got, err := os.ReadFile(filepath.Join(dir, saved))
+		got, err := os.ReadFile(filepath.Join(dir, sent.Name))
 		if err != nil || string(got) != tc.body {
 			t.Fatalf("%q: content differs (%d bytes), %v", tc.name, len(got), err)
 		}
@@ -71,7 +71,7 @@ func TestSendAndReceive(t *testing.T) {
 
 func TestRefusedSender(t *testing.T) {
 	c, dir := receiver(t, false, 0)
-	if _, err := c.File(t.Context(), file(t, "a.txt", "hello")); err == nil || !strings.Contains(err.Error(), "403") {
+	if _, err := c.File(t.Context(), file(t, "a.txt", "hello"), nil); err == nil || !strings.Contains(err.Error(), "birddrop login") {
 		t.Fatalf("err = %v", err)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
@@ -81,14 +81,14 @@ func TestRefusedSender(t *testing.T) {
 
 func TestFileTooLarge(t *testing.T) {
 	c, _ := receiver(t, true, 3)
-	if _, err := c.File(t.Context(), file(t, "a.txt", "hello")); err == nil || !strings.Contains(err.Error(), "413") {
+	if _, err := c.File(t.Context(), file(t, "a.txt", "hello"), nil); err == nil || !strings.Contains(err.Error(), "larger than") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
 func TestDirectoryIsRefused(t *testing.T) {
 	c, _ := receiver(t, true, 0)
-	if _, err := c.File(t.Context(), t.TempDir()); err == nil {
+	if _, err := c.File(t.Context(), t.TempDir(), nil); err == nil {
 		t.Fatal("a directory was sent")
 	}
 }

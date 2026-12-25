@@ -40,8 +40,8 @@ func TestSaveLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d, ok := got.ByName("DESKTOP"); !ok || d.IP != netip.MustParseAddr("100.90.1.3") {
-		t.Fatalf("ByName = %+v, %v", d, ok)
+	if d := got.Find("DESKTOP"); len(d) != 1 || d[0].IP != netip.MustParseAddr("100.90.1.3") {
+		t.Fatalf("Find = %+v", d)
 	}
 	if _, ok := got.ByIP(netip.MustParseAddr("100.90.1.9")); ok {
 		t.Fatal("unknown address found")
@@ -56,7 +56,7 @@ func TestLoadMissing(t *testing.T) {
 
 func TestVerify(t *testing.T) {
 	s := snapshot()
-	desktop, _ := s.ByName("desktop")
+	desktop := s.Find("desktop")[0]
 	status := func(mgmt, fqdn string) *netbird.Status {
 		st := &netbird.Status{IP: "100.90.1.2/16"}
 		st.Management.URL = mgmt
@@ -74,5 +74,14 @@ func TestVerify(t *testing.T) {
 	}
 	if err := s.Verify(&netbird.Status{Management: status("https://api.netbird.io:443", "x").Management}, desktop); err == nil {
 		t.Fatal("unreachable peer accepted")
+	}
+}
+
+func TestFind(t *testing.T) {
+	s := &Snapshot{Devices: []Device{{Name: "mac"}, {Name: "mac-work"}, {Name: "arch-p620"}}}
+	for name, want := range map[string]int{"mac": 1, "MAC": 1, "ma": 2, "work": 1, "p620": 1, "x": 0, "": 0} {
+		if got := s.Find(name); len(got) != want {
+			t.Errorf("Find(%q) = %v, want %d", name, got, want)
+		}
 	}
 }
