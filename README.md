@@ -34,7 +34,7 @@ Type `birdcp photo.png desktop:` and the file lands in `~/Downloads/birdcp` on y
 **Safe**
 
 - **Only your devices.** A device refuses files from anybody else, colleagues on the same network included.
-- **Encrypted** on the whole way by NetBird. Nothing is stored in between.
+- **Encrypted** all the way by NetBird. Nothing is stored in between.
 - **Checked.** A file appears only when its checksum matches.
 - **Never overwrites.** A second `notes.pdf` becomes `notes (1).pdf`.
 - **No credentials left behind.** You sign in once, and the token is discarded.
