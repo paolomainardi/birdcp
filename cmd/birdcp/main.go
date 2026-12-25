@@ -30,7 +30,6 @@ import (
 	"github.com/paolomainardi/birdcp/internal/send"
 	"github.com/paolomainardi/birdcp/internal/service"
 	"github.com/paolomainardi/birdcp/internal/ui"
-	"github.com/paolomainardi/birdcp/skills"
 )
 
 // version is set by the release build.
@@ -44,7 +43,7 @@ var commandList = []commandHelp{
 	{"receive", "", "receive files until stopped"},
 	{"service", "install|uninstall", "receive files in the background"},
 	{"completion", "bash|fish|zsh", "print the completion script of a shell"},
-	{"skill", "", "print the instructions for AI agents"},
+	{"skill", "[install]", "print or install the skill for AI agents"},
 	{"version", "", "print the version"},
 }
 
@@ -135,11 +134,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "completion":
 		return runCompletion(args, stdout, stderr)
 	case "skill":
-		if err := parse(newFlags("skill", stderr), args, 0, 0); err != nil {
-			return err
-		}
-		_, err := io.WriteString(stdout, skills.Birdcp)
-		return err
+		return runSkill(args, stdout, stderr)
 	case "version", "-version", "--version":
 		fmt.Fprintln(stdout, "birdcp", buildVersion())
 		return nil

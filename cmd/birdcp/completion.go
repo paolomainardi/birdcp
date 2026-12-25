@@ -91,7 +91,13 @@ func candidates(args []string, list func() []devices.Device) []string {
 		}
 		words = words[1:]
 		_, _ = receiveFlags(fs)
-	case "version", "help", "skill":
+	case "skill":
+		if len(words) == 1 {
+			return []string{"install\tinstall it for your agents"}
+		}
+		words = words[1:]
+		skillFlags(fs)
+	case "version", "help":
 		return nil
 	default:
 		isCopy = true
@@ -111,7 +117,7 @@ func candidates(args []string, list func() []devices.Device) []string {
 		}
 		if takesValue(fs, name) {
 			if i++; i == len(words) {
-				if strings.TrimPrefix(name, "-") == "inbox" {
+				if slices.Contains([]string{"inbox", "path"}, strings.TrimPrefix(name, "-")) {
 					return []string{completeFiles}
 				}
 				return nil

@@ -112,18 +112,15 @@ The other commands are:
 
 ## Use it from an AI agent
 
-birdcp has a [skill](skills/birdcp/SKILL.md) that teaches coding agents to use it, so you can ask for "send this report to my desktop". `birdcp skill` prints the one that matches your version. For example, to add it to Claude Code:
+birdcp has a [skill](skills/birdcp/SKILL.md) that teaches coding agents to use it, so you can ask for "send this report to my desktop".
 
 ```sh
-mkdir -p ~/.claude/skills/birdcp
-birdcp skill > ~/.claude/skills/birdcp/SKILL.md
+birdcp skill install
 ```
 
-For other agents, use their skills directory, or let [skills](https://github.com/vercel-labs/skills) find it:
+This writes it to `~/.agents/skills`, which many agents read, and to `~/.claude/skills` when you use Claude Code. Run it again after you update birdcp: it asks for `-f` before it replaces a different text. For another directory, add `-path <dir>`.
 
-```sh
-npx skills add paolomainardi/birdcp
-```
+`birdcp skill` only prints it.
 
 ## If something goes wrong
 

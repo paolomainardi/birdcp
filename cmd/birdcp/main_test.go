@@ -181,3 +181,43 @@ func TestSkill(t *testing.T) {
 		t.Fatalf("got %.40q, %q", out.String(), errOut.String())
 	}
 }
+
+func TestSkillInstall(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	install := func(args ...string) error {
+		return run(t.Context(), append([]string{"skill", "install"}, args...), io.Discard, io.Discard)
+	}
+	standard := filepath.Join(home, ".agents", "skills", "birdcp", "SKILL.md")
+	claude := filepath.Join(home, ".claude", "skills", "birdcp", "SKILL.md")
+	if err := install(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude")); err == nil {
+		t.Fatal("made a directory for an agent that is not used")
+	}
+	if err := os.Mkdir(filepath.Join(home, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(standard, []byte("my changes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := install(); !errors.Is(err, errFailed) {
+		t.Fatalf("err = %v", err)
+	}
+	if got, _ := os.ReadFile(standard); string(got) != "my changes" {
+		t.Fatal("the user's changes were replaced")
+	}
+	if err := install("-f"); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(home, "other")
+	if err := install("-path", other); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{standard, claude, filepath.Join(other, "birdcp", "SKILL.md")} {
+		if got, err := os.ReadFile(file); err != nil || !strings.HasPrefix(string(got), "---\nname: birdcp\n") {
+			t.Errorf("%s: %.20q, %v", file, got, err)
+		}
+	}
+}
