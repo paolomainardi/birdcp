@@ -43,6 +43,7 @@ var commandList = []commandHelp{
 	{"receive", "", "receive files until stopped"},
 	{"service", "install|uninstall", "receive files in the background"},
 	{"completion", "bash|fish|zsh", "print the completion script of a shell"},
+	{"skill", "[install]", "print or install the skill for AI agents"},
 	{"version", "", "print the version"},
 }
 
@@ -132,6 +133,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runService(ctx, args, stdout, stderr)
 	case "completion":
 		return runCompletion(args, stdout, stderr)
+	case "skill":
+		return runSkill(args, stdout, stderr)
 	case "version", "-version", "--version":
 		fmt.Fprintln(stdout, "birdcp", buildVersion())
 		return nil

@@ -41,6 +41,9 @@ func TestComplete(t *testing.T) {
 		{"receive|-inbox|", ":files"},
 		{"receive|-no-notify|-m", "-max-size"},
 		{"completion|", "bash fish zsh"},
+		{"skill|", "install"},
+		{"skill|install|-", "-f -path"},
+		{"skill|install|-path|", ":files"},
 		{"version|", ""},
 	} {
 		if got := complete(t, strings.Split(tc.args, "|")...); got != tc.want {
