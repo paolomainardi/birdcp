@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -432,5 +433,29 @@ func TestHowManyFilesTravelTogether(t *testing.T) {
 				t.Fatalf("%d files at once, want %d", most, tc.want)
 			}
 		})
+	}
+}
+
+func TestBusyReceiverIsTriedAgain(t *testing.T) {
+	var tries atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if tries.Add(1) < 3 {
+			http.Error(w, "too many transfers at once, try again", http.StatusServiceUnavailable)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		if string(body) != "hello" {
+			t.Errorf("body = %q", body)
+		}
+		_, _ = io.WriteString(w, `{"name":"a.txt"}`)
+	}))
+	defer srv.Close()
+	c := New(Route{
+		To:     netip.MustParseAddrPort(srv.Listener.Addr().String()),
+		From:   netip.MustParseAddr("127.0.0.1"),
+		Verify: func(context.Context) error { return nil },
+	})
+	if sent, err := c.File(t.Context(), file(t, "a.txt", "hello"), nil); err != nil || sent.Name != "a.txt" {
+		t.Fatalf("sent = %+v, %v", sent, err)
 	}
 }

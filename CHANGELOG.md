@@ -7,6 +7,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 ### Changed
 
 - Folders with many small files copy up to three times faster.
+- A copy waits and tries again when the other device is busy with other copies.
 
 ## [0.1.1] - 2026-12-25
 

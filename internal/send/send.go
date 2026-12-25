@@ -173,11 +173,11 @@ func (c *Client) put(ctx context.Context, f *os.File, target string, progress Pr
 		}
 		offset = min(offset, size)
 	}
-	reply, err := c.upload(ctx, f, target, digest, offset, size, progress)
+	reply, err := c.uploadWhenFree(ctx, f, target, digest, offset, size, progress)
 	if errors.Is(err, errConflict) {
 		// Another copy of the same content took the unfinished file.
 		offset = 0
-		reply, err = c.upload(ctx, f, target, digest, 0, size, progress)
+		reply, err = c.uploadWhenFree(ctx, f, target, digest, 0, size, progress)
 	}
 	if err != nil {
 		return Sent{}, err
@@ -204,7 +204,26 @@ func forward(progress Progress) Progress {
 	}
 }
 
-var errConflict = errors.New("the other device is busy with the same file, try again")
+var (
+	errConflict = errors.New("the other device is busy with the same file, try again")
+	errBusy     = errors.New("the other device is busy with other copies, try again")
+)
+
+// uploadWhenFree waits and tries again, for up to about 25 seconds, while the
+// receiver has no room because of other copies.
+func (c *Client) uploadWhenFree(ctx context.Context, f *os.File, target, digest string, offset, size int64, progress Progress) (receive.Reply, error) {
+	for wait := 100 * time.Millisecond; ; wait *= 2 {
+		reply, err := c.upload(ctx, f, target, digest, offset, size, progress)
+		if !errors.Is(err, errBusy) || wait > 15*time.Second {
+			return reply, err
+		}
+		select {
+		case <-ctx.Done():
+			return reply, ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+}
 
 // upload sends f from offset to size.
 func (c *Client) upload(ctx context.Context, f *os.File, target, digest string, offset, size int64, progress Progress) (receive.Reply, error) {
@@ -280,6 +299,8 @@ func (c *Client) do(req *http.Request) (receive.Reply, error) {
 		return reply, errors.New("the other device does not know this one: run `birdcp login` there")
 	case http.StatusConflict:
 		return reply, errConflict
+	case http.StatusServiceUnavailable:
+		return reply, errBusy
 	case http.StatusNotFound:
 		return reply, errors.New("the other device has an older birdcp: update it there")
 	default:
