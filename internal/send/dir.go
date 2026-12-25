@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sync"
 )
 
 // SentDir describes a delivered directory.
@@ -72,28 +73,59 @@ func (c *Client) Dir(ctx context.Context, dir string, progress Progress, problem
 		return sent, err
 	}
 	sent.Name, sent.Dir = reply.Name, reply.Dir
-	for _, it := range items {
-		target := path.Join(reply.Name, it.rel)
-		if it.dir {
-			_, err = c.mkdir(ctx, target)
-		} else {
-			var file Sent
-			file, err = c.putFrom(ctx, tree, it.rel, target, func(stage string, done, _ int64) {
-				if stage == "Sending" && progress != nil {
-					progress(stage, min(sent.Size+done, total), total)
+	// Folders first, in order, then the files, several at once.
+	files := make(chan string)
+	var mu sync.Mutex // guards sent, moved, progress and problem
+	var moved int64
+	var wg sync.WaitGroup
+	for range parallel {
+		wg.Go(func() {
+			for rel := range files {
+				var last int64
+				file, err := c.putFrom(ctx, tree, rel, path.Join(reply.Name, rel), func(stage string, done, _ int64) {
+					if stage != "Sending" {
+						return
+					}
+					mu.Lock()
+					defer mu.Unlock()
+					moved += done - last
+					last = done
+					if progress != nil {
+						progress(stage, min(moved, total), total)
+					}
+				})
+				mu.Lock()
+				if err == nil {
+					sent.Files++
+					sent.Size += file.Size
+					sent.Resumed += file.Resumed
+				} else if ctx.Err() == nil {
+					problem(rel, err)
 				}
-			})
-			if err == nil {
-				sent.Files++
-				sent.Size += file.Size
+				mu.Unlock()
 			}
+		})
+	}
+	for _, it := range items {
+		if !it.dir || ctx.Err() != nil {
+			continue
 		}
-		if ctx.Err() != nil {
-			return sent, ctx.Err()
-		}
-		if err != nil {
+		if _, err := c.mkdir(ctx, path.Join(reply.Name, it.rel)); err != nil && ctx.Err() == nil {
+			mu.Lock()
 			problem(it.rel, err)
+			mu.Unlock()
 		}
+	}
+	for _, it := range items {
+		if it.dir || ctx.Err() != nil {
+			continue
+		}
+		files <- it.rel
+	}
+	close(files)
+	wg.Wait()
+	if ctx.Err() != nil {
+		return sent, ctx.Err()
 	}
 	return sent, nil
 }

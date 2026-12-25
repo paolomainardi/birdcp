@@ -8,9 +8,11 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,15 +24,20 @@ import (
 const DefaultPort = 44144
 
 const (
-	maxTransfers = 4
+	maxTransfers = 32
 	idleTimeout  = time.Minute
 )
+
+// OffsetHeader says how much of an interrupted file is not sent again.
+const OffsetHeader = "Birdcp-Offset"
 
 // Reply is the answer to a stored file.
 type Reply struct {
 	Name string `json:"name"`
 	// Dir is the inbox, as shown to the sender.
 	Dir string `json:"dir,omitempty"`
+	// Offset is how much of an interrupted file is already there.
+	Offset int64 `json:"offset,omitzero"`
 }
 
 // Server is the receiving side of birdcp.
@@ -55,6 +62,17 @@ func (s *Server) Handler() http.Handler {
 		if from, ok := s.authorize(w, r); ok {
 			s.mkdir(w, r, from)
 		}
+	})
+	mux.HandleFunc("GET /v1/partial", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.authorize(w, r); !ok {
+			return
+		}
+		sum, err := ParseDigest(r.Header.Get("Content-Digest"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeReply(w, http.StatusOK, Reply{Offset: s.Inbox.Offset(sum)})
 	})
 	mux.HandleFunc("PUT /v1/files/{path...}", func(w http.ResponseWriter, r *http.Request) {
 		// Authorization comes first: nothing else is said to other devices.
@@ -109,9 +127,13 @@ func (s *Server) mkdir(w http.ResponseWriter, r *http.Request, from devices.Devi
 }
 
 func (s *Server) reply(w http.ResponseWriter, saved string) {
+	writeReply(w, http.StatusCreated, Reply{Name: saved, Dir: s.Dir})
+}
+
+func writeReply(w http.ResponseWriter, status int, reply Reply) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	_ = json.MarshalWrite(w, Reply{Name: saved, Dir: s.Dir})
+	w.WriteHeader(status)
+	_ = json.MarshalWrite(w, reply)
 }
 
 func (s *Server) store(w http.ResponseWriter, r *http.Request, from devices.Device) {
@@ -120,7 +142,16 @@ func (s *Server) store(w http.ResponseWriter, r *http.Request, from devices.Devi
 		http.Error(w, "the file size is missing", http.StatusLengthRequired)
 		return
 	}
-	if s.MaxSize > 0 && r.ContentLength > s.MaxSize {
+	var offset int64
+	if v := r.Header.Get(OffsetHeader); v != "" {
+		var err error
+		if offset, err = strconv.ParseInt(v, 10, 64); err != nil || offset < 0 || offset > math.MaxInt64-r.ContentLength {
+			http.Error(w, "the offset is invalid", http.StatusBadRequest)
+			return
+		}
+	}
+	size := offset + r.ContentLength
+	if s.MaxSize > 0 && size > s.MaxSize {
 		http.Error(w, "the file is larger than this device accepts", http.StatusRequestEntityTooLarge)
 		return
 	}
@@ -130,9 +161,9 @@ func (s *Server) store(w http.ResponseWriter, r *http.Request, from devices.Devi
 		return
 	}
 	body := &idleReader{r: r, rc: http.NewResponseController(w)}
-	saved, err := s.Inbox.Save(name, body, r.ContentLength, sum)
+	saved, err := s.Inbox.Save(inbox.File{Name: name, Size: size, Sum: sum, Offset: offset}, body)
 	switch {
-	case errors.Is(err, inbox.ErrBadName), errors.Is(err, inbox.ErrChecksum), errors.Is(err, inbox.ErrSize):
+	case errors.Is(err, inbox.ErrBadName), errors.Is(err, inbox.ErrChecksum), errors.Is(err, inbox.ErrSize), errors.Is(err, inbox.ErrOffset):
 		s.Log.Warn("refused a file", "from", from.Name, "reason", err)
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -141,7 +172,7 @@ func (s *Server) store(w http.ResponseWriter, r *http.Request, from devices.Devi
 		http.Error(w, "the receiver could not store the file", http.StatusInternalServerError)
 		return
 	}
-	s.Log.Info("received a file", "from", from.Name, "file", saved, "bytes", r.ContentLength)
+	s.Log.Info("received a file", "from", from.Name, "file", saved, "bytes", size)
 	// The files of a folder are announced once, when the folder is created.
 	if s.Received != nil && !strings.Contains(saved, "/") {
 		s.Received(from, saved)

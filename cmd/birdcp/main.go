@@ -443,7 +443,7 @@ func sendAll(ctx context.Context, client *send.Client, device string, paths []st
 		})
 		bar.Clear()
 		if ctx.Err() != nil {
-			return errors.New("stopped: the last file may or may not have arrived")
+			return errors.New("stopped: run the same command again to continue")
 		}
 		if err != nil {
 			failed = true
@@ -453,6 +453,9 @@ func sendAll(ctx context.Context, client *send.Client, device string, paths []st
 		dir = sent.Dir
 		detail := fmt.Sprintf("  %9s", ui.Size(sent.Size))
 		detail += extra
+		if sent.Resumed > 0 {
+			detail += "  continued from " + ui.Size(sent.Resumed)
+		}
 		if took := time.Since(start); took > time.Second {
 			detail += "  in " + took.Round(time.Second).String()
 		}

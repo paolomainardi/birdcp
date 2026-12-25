@@ -8,9 +8,11 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/paolomainardi/birdcp/internal/devices"
 	"github.com/paolomainardi/birdcp/internal/inbox"
@@ -252,5 +254,64 @@ func TestFileSwappedDuringTheCopy(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Fatalf("stored: %v", entries)
+	}
+}
+
+func TestInterruptedCopyContinues(t *testing.T) {
+	c, dir := receiver(t, true, 0)
+	body := strings.Repeat("0123456789", 3_000_000)
+	path := file(t, "big.bin", body)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if _, err := c.File(ctx, path, func(stage string, done, total int64) {
+		if stage == "Sending" && done > total/2 {
+			cancel()
+		}
+	}); err == nil {
+		t.Fatal("the copy was not interrupted")
+	}
+	// The receiver notices the closed connection a moment later.
+	var sent Sent
+	var err error
+	for range 50 {
+		time.Sleep(20 * time.Millisecond)
+		if sent, err = c.File(t.Context(), path, nil); err != nil || sent.Resumed > 0 {
+			break
+		}
+	}
+	if err != nil || sent.Resumed == 0 || sent.Resumed >= int64(len(body)) {
+		t.Fatalf("sent = %+v, %v", sent, err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, sent.Name))
+	if err != nil || string(got) != body {
+		t.Fatalf("content differs: %d bytes, %v", len(got), err)
+	}
+}
+
+func TestManySmallFiles(t *testing.T) {
+	c, dir := receiver(t, true, 0)
+	src := filepath.Join(t.TempDir(), "many")
+	if err := os.Mkdir(src, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 300 {
+		if err := os.WriteFile(filepath.Join(src, strconv.Itoa(i)), []byte(strconv.Itoa(i)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var last int64
+	sent, err := c.Dir(t.Context(), src, func(_ string, done, total int64) {
+		if done < last || done > total {
+			t.Errorf("progress went from %d to %d of %d", last, done, total)
+		}
+		last = done
+	}, func(name string, err error) { t.Errorf("%s: %v", name, err) })
+	if err != nil || sent.Files != 300 {
+		t.Fatalf("sent = %+v, %v", sent, err)
+	}
+	for i := range 300 {
+		if got, err := os.ReadFile(filepath.Join(dir, "many", strconv.Itoa(i))); err != nil || string(got) != strconv.Itoa(i) {
+			t.Fatalf("%d: %q, %v", i, got, err)
+		}
 	}
 }

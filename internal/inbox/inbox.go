@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -26,17 +28,28 @@ var (
 	ErrBadName  = errors.New("invalid file name")
 	ErrChecksum = errors.New("the received file does not match its checksum")
 	ErrSize     = errors.New("the received file does not match its announced size")
+	ErrOffset   = errors.New("the interrupted copy cannot continue from there")
 )
 
 const (
 	partialPrefix = ".birdcp-partial-"
 	maxNameBytes  = 255
 	maxCopies     = 10_000
+
+	// ResumeSize is the size from which an interrupted file is kept, so that
+	// the next copy continues it.
+	ResumeSize = 1 << 20
+
+	keepRandom    = time.Hour
+	keepResumable = 7 * 24 * time.Hour
 )
 
 // Inbox is a directory that receives files.
 type Inbox struct {
 	root *os.Root
+
+	mu   sync.Mutex
+	busy map[string]bool // unfinished files in use
 }
 
 // DefaultDir is ~/Downloads/birdcp.
@@ -68,19 +81,27 @@ func Open(dir string) (*Inbox, error) {
 			_ = root.Remove(e.Name())
 		}
 	}
-	return &Inbox{root: root}, nil
+	return &Inbox{root: root, busy: map[string]bool{}}, nil
 }
 
 // abandoned recognizes a file that Save left behind. A recent one can belong
-// to another receiver that is still writing it.
+// to another receiver that is still writing it, or can still be continued.
 func abandoned(e fs.DirEntry) bool {
 	id, ok := strings.CutPrefix(e.Name(), partialPrefix)
-	notInID := func(r rune) bool { return !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", r) }
-	if !ok || len(id) != len(rand.Text()) || strings.ContainsFunc(id, notInID) || !e.Type().IsRegular() {
+	if !ok || !e.Type().IsRegular() {
+		return false
+	}
+	var keep time.Duration
+	switch {
+	case len(id) == len(rand.Text()) && strings.Trim(id, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") == "":
+		keep = keepRandom
+	case len(id) == 2*sha256.Size && strings.Trim(id, "0123456789abcdef") == "":
+		keep = keepResumable
+	default:
 		return false
 	}
 	info, err := e.Info()
-	return err == nil && time.Since(info.ModTime()) > time.Hour
+	return err == nil && time.Since(info.ModTime()) > keep
 }
 
 // Close releases the directory.
@@ -122,37 +143,112 @@ func CheckName(name string) error {
 	return nil
 }
 
-// Save writes size bytes from r under name, which can be a path inside a
-// directory made by Mkdir, and returns the name used. When
-// name is taken, a number is added: "photo.jpg" becomes "photo (1).jpg". The
-// file appears under its final name only after its checksum is verified.
-func (in *Inbox) Save(name string, r io.Reader, size int64, sum []byte) (string, error) {
-	if err := checkPath(name); err != nil {
+// Offset is how much of an interrupted file is already here.
+func (in *Inbox) Offset(sum []byte) int64 {
+	name := resumableName(sum)
+	if !in.lock(name) {
+		return 0
+	}
+	defer in.unlock(name)
+	info, err := in.root.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		return 0
+	}
+	return info.Size()
+}
+
+// The name is the checksum of the whole file, so only the same content can
+// continue it, whatever the file is called.
+func resumableName(sum []byte) string { return partialPrefix + hex.EncodeToString(sum) }
+
+func (in *Inbox) lock(name string) bool {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.busy[name] {
+		return false
+	}
+	in.busy[name] = true
+	return true
+}
+
+func (in *Inbox) unlock(name string) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	delete(in.busy, name)
+}
+
+// File is what a sender announces about a file.
+type File struct {
+	// Name can be a path inside a directory made by Mkdir.
+	Name string
+	Size int64
+	Sum  []byte
+	// Offset is how much of the file is skipped, because Offset reported it.
+	Offset int64
+}
+
+// Save stores a file read from r and returns the name used. When the name is
+// taken, a number is added: "photo.jpg" becomes "photo (1).jpg". The file
+// appears under its final name only after its checksum is verified.
+func (in *Inbox) Save(file File, r io.Reader) (string, error) {
+	if err := checkPath(file.Name); err != nil {
 		return "", err
 	}
-	partial := partialPrefix + rand.Text()
-	f, err := in.root.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if file.Size < 0 || file.Offset < 0 || file.Offset > file.Size {
+		return "", ErrOffset
+	}
+	partial, flags, keep := partialPrefix+rand.Text(), os.O_RDWR|os.O_CREATE|os.O_EXCL, false
+	if name := resumableName(file.Sum); file.Size >= ResumeSize && in.lock(name) {
+		defer in.unlock(name)
+		partial, flags, keep = name, os.O_RDWR|os.O_CREATE, true
+	} else if file.Offset > 0 {
+		return "", ErrOffset
+	}
+	f, err := in.root.OpenFile(partial, flags, 0o600)
 	if err != nil {
 		return "", err
 	}
-	defer in.root.Remove(partial)
-
-	h := sha256.New()
-	// One extra byte is enough to notice a body longer than announced.
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(r, size+1))
-	if err == nil {
-		err = f.Sync()
-	}
+	complete, err := receive(f, file, r)
 	if err := errors.Join(err, f.Close()); err != nil {
+		// An incomplete file can be continued later. Any other cannot be used.
+		if complete || !keep {
+			_ = in.root.Remove(partial)
+		}
 		return "", err
 	}
-	if n != size {
-		return "", ErrSize
+	defer in.root.Remove(partial)
+	return in.publish(partial, file.Name)
+}
+
+// receive writes the rest of a file after its offset and verifies all of it.
+// complete reports that the content is all there, right or wrong.
+func receive(f *os.File, file File, r io.Reader) (complete bool, err error) {
+	info, err := f.Stat()
+	if err != nil {
+		return false, err
 	}
-	if !bytes.Equal(h.Sum(nil), sum) {
-		return "", ErrChecksum
+	if info.Size() < file.Offset {
+		return false, ErrOffset
 	}
-	return in.publish(partial, name)
+	if err := f.Truncate(file.Offset); err != nil {
+		return false, err
+	}
+	h := sha256.New()
+	if _, err := io.CopyN(h, f, file.Offset); err != nil {
+		return false, err
+	}
+	want := file.Size - file.Offset
+	// One extra byte is enough to notice a body longer than announced.
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(r, want+1))
+	switch {
+	case err != nil:
+		return false, err
+	case n != want:
+		return n > want, ErrSize
+	case !bytes.Equal(h.Sum(nil), file.Sum):
+		return true, ErrChecksum
+	}
+	return true, f.Sync()
 }
 
 // publish gives the finished file its final name. A hard link fails when the

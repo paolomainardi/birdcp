@@ -14,10 +14,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/paolomainardi/birdcp/internal/inbox"
 	"github.com/paolomainardi/birdcp/internal/receive"
 )
 
@@ -29,6 +31,10 @@ type Client struct {
 	base string
 	http *http.Client
 }
+
+// parallel is how many files of a folder travel at once. Small files spend
+// most of their time waiting for an answer.
+const parallel = 8
 
 // Route says how a client may reach the receiver.
 type Route struct {
@@ -50,6 +56,7 @@ func New(route Route) *Client {
 			Transport: &http.Transport{
 				DialContext:           route.dial,
 				ResponseHeaderTimeout: 2 * time.Minute,
+				MaxIdleConnsPerHost:   parallel,
 				ExpectContinueTimeout: 30 * time.Second,
 			},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -90,6 +97,8 @@ type Sent struct {
 	// Dir is the receiver's inbox. Older receivers do not report it.
 	Dir  string
 	Size int64
+	// Resumed is how much was already there from an interrupted copy.
+	Resumed int64
 }
 
 // File sends one file.
@@ -145,21 +154,32 @@ func (c *Client) put(ctx context.Context, f *os.File, target string, progress Pr
 	if err != nil {
 		return Sent{}, err
 	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
+	digest := receive.FormatDigest(h.Sum(nil))
+	var offset int64
+	if size >= inbox.ResumeSize {
+		if offset, err = c.offset(ctx, digest); err != nil {
+			return Sent{}, err
+		}
+		offset = min(offset, size)
+	}
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
 		return Sent{}, err
 	}
 
-	// http.NoBody keeps "Content-Length: 0" for an empty file.
+	// http.NoBody keeps "Content-Length: 0" when there is nothing to send.
 	var body io.Reader = http.NoBody
-	if size > 0 {
-		body = &meter{r: io.LimitReader(f, size), stage: "Sending", total: size, progress: progress, ctx: ctx}
+	if size > offset {
+		body = &meter{r: io.LimitReader(f, size-offset), stage: "Sending", done: offset, total: size, progress: progress, ctx: ctx}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.base+"/v1/files/"+escape(target), body)
 	if err != nil {
 		return Sent{}, err
 	}
-	req.ContentLength = size
-	req.Header.Set("Content-Digest", receive.FormatDigest(h.Sum(nil)))
+	req.ContentLength = size - offset
+	if offset > 0 {
+		req.Header.Set(receive.OffsetHeader, strconv.FormatInt(offset, 10))
+	}
+	req.Header.Set("Content-Digest", digest)
 	if size > 1<<20 {
 		// Wait for the receiver's answer before sending the content, so a large
 		// file that is refused is never transmitted.
@@ -169,7 +189,18 @@ func (c *Client) put(ctx context.Context, f *os.File, target string, progress Pr
 	if err != nil {
 		return Sent{}, err
 	}
-	return Sent{Name: reply.Name, Dir: reply.Dir, Size: size}, nil
+	return Sent{Name: reply.Name, Dir: reply.Dir, Size: size, Resumed: offset}, nil
+}
+
+// offset asks how much of an interrupted copy of the same content is there.
+func (c *Client) offset(ctx context.Context, digest string) (int64, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/v1/partial", http.NoBody)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Content-Digest", digest)
+	reply, err := c.do(req)
+	return max(reply.Offset, 0), err
 }
 
 func (c *Client) mkdir(ctx context.Context, target string) (receive.Reply, error) {
@@ -211,7 +242,7 @@ func (c *Client) do(req *http.Request) (receive.Reply, error) {
 		return reply, err
 	}
 	switch resp.StatusCode {
-	case http.StatusCreated:
+	case http.StatusOK, http.StatusCreated:
 	case http.StatusForbidden:
 		return reply, errors.New("the other device does not know this one: run `birdcp login` there")
 	case http.StatusNotFound:

@@ -25,6 +25,8 @@ A device can be a full name, a part of a name that matches only one device, or a
 
 Exit code `0` means everything arrived. `1` means something failed: files marked `✓` did arrive, so send only the ones marked `✗` again. After a broken connection a file marked `✗` can still have arrived; sending it again is safe, because a second copy never overwrites and becomes `report (1).pdf`. `2` means the command was wrong and nothing was sent.
 
+If a large file stops halfway, run the same command again: it continues where it stopped.
+
 ## Limits
 
 - **No remote path.** The receiving device decides where files land, `~/Downloads/birdcp` by default. `desktop:/tmp` is refused. To place a file elsewhere, move it on that device afterwards.
