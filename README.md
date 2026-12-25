@@ -91,11 +91,23 @@ birdcp photo.png desk:             # a part of the name, when only one device ma
 birdcp photo.png 100.90.1.3:       # a NetBird address
 ```
 
-The other device chooses where files land, so nothing goes after the `:`. Links inside a folder are skipped. When the other device already has a `photos` folder, the new one becomes `photos (1)`.
+### Where files land
 
-When a file of 1 MiB (1,048,576 bytes) or more stops halfway, the other device keeps the part it has, hidden in the inbox, and continues it when you copy the file again. Parts older than 7 days are removed when the receiver starts. An interrupted folder starts a new one, such as `photos (1)`.
+- Everything goes to `~/Downloads/birdcp` on the other device. Only that device can change the place, so nothing goes after the `:`.
+- Nothing is replaced. If `photos` is already there, the new folder is called `photos (1)`.
+- Links inside a folder are skipped.
 
-The other commands are:
+### If a copy stops halfway
+
+Run it again. What happens depends on what you were copying:
+
+| You were copying       | The second time                                                      |
+| ---------------------- | -------------------------------------------------------------------- |
+| A file over about 1 MB | It continues from where it stopped, for up to 7 days                 |
+| A smaller file         | It starts again                                                      |
+| A folder               | It starts again in a new folder, and you can delete the partial one  |
+
+### Other commands
 
 | Command                             | What it does                                 |
 | ----------------------------------- | -------------------------------------------- |
