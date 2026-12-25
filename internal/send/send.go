@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -146,9 +147,7 @@ func (c *Client) put(ctx context.Context, f *os.File, target string, progress Pr
 	if err != nil {
 		return Sent{}, reason(err)
 	}
-	if progress == nil {
-		progress = func(string, int64, int64) {}
-	}
+	progress = forward(progress)
 	h := sha256.New()
 	size, err := io.Copy(h, &meter{r: f, stage: "Reading", total: info.Size(), progress: progress, ctx: ctx})
 	if err != nil {
@@ -172,6 +171,25 @@ func (c *Client) put(ctx context.Context, f *os.File, target string, progress Pr
 		return Sent{}, err
 	}
 	return Sent{Name: reply.Name, Dir: reply.Dir, Size: size, Resumed: offset}, nil
+}
+
+// forward hides that a second attempt starts again from the beginning.
+func forward(progress Progress) Progress {
+	if progress == nil {
+		return func(string, int64, int64) {}
+	}
+	var mu sync.Mutex
+	var current string
+	var high int64
+	return func(stage string, done, total int64) {
+		mu.Lock()
+		defer mu.Unlock()
+		if stage != current {
+			current, high = stage, 0
+		}
+		high = max(high, done)
+		progress(stage, high, total)
+	}
 }
 
 var errConflict = errors.New("the other device is busy with the same file, try again")

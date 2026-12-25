@@ -64,7 +64,7 @@ func TestSaveRejectsUnsafeNames(t *testing.T) {
 	in, _ := open(t)
 	for _, name := range []string{
 		"", ".", "..", "../x", "/etc/passwd", `a\b`, "a\nb", "a\x00", "\xff",
-		"txt.\u202egpj", partialPrefix + "x", strings.Repeat("a", 256),
+		"txt.\u202egpj", partialPrefix + "x", strings.ToUpper(partialPrefix) + "x", strings.Repeat("a", 256),
 	} {
 		if _, err := save(in, name, "x"); !errors.Is(err, ErrBadName) {
 			t.Errorf("%q: err = %v", name, err)
@@ -302,5 +302,57 @@ func TestTwoReceiversWithOneInbox(t *testing.T) {
 		if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(data) != body {
 			t.Errorf("%s: %d bytes, %v", name, len(data), err)
 		}
+	}
+}
+
+// Another receiver is between giving the final name and removing the hidden
+// one: its file must stay untouched.
+func TestFileBeingFinishedElsewhere(t *testing.T) {
+	in, dir := open(t)
+	body := strings.Repeat("q", ResumeSize)
+	digest := sha256.Sum256([]byte(body))
+	hidden := resumableName(digest[:])
+	owned := in.openResumable(hidden)
+	if owned == nil {
+		t.Fatal("not opened")
+	}
+	defer owned.Close()
+	if err := os.Link(filepath.Join(dir, hidden), filepath.Join(dir, "first")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := save(in, "second", body); err != nil || got != "second" {
+		t.Fatalf("Save = %q, %v", got, err)
+	}
+	info, err := os.Stat(filepath.Join(dir, hidden))
+	if err != nil || info.Size() != 0 {
+		t.Fatalf("the file of the other receiver was touched: %v, %v", info, err)
+	}
+}
+
+func TestOldPartInUseIsKept(t *testing.T) {
+	in, dir := open(t)
+	hidden := resumableName(make([]byte, sha256.Size))
+	path := filepath.Join(dir, hidden)
+	for _, inUse := range []bool{true, false} {
+		f := in.openResumable(hidden)
+		if f == nil {
+			t.Fatal("not opened")
+		}
+		old := time.Now().Add(-2 * keepResumable)
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+		if !inUse {
+			f.Close()
+		}
+		other, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other.Close()
+		if _, err := os.Stat(path); (err == nil) != inUse {
+			t.Fatalf("in use %v: %v", inUse, err)
+		}
+		f.Close()
 	}
 }

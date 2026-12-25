@@ -68,17 +68,24 @@ func Open(dir string) (*Inbox, error) {
 	if err != nil {
 		return nil, err
 	}
+	in := &Inbox{root: root}
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		root.Close()
 		return nil, err
 	}
 	for _, e := range entries {
-		if abandoned(e) {
+		if !abandoned(e) {
+			continue
+		}
+		if len(e.Name()) != len(resumableName(make([]byte, sha256.Size))) {
 			_ = root.Remove(e.Name())
+		} else if f := in.openResumable(e.Name()); f != nil {
+			_ = root.Remove(e.Name())
+			f.Close()
 		}
 	}
-	return &Inbox{root: root}, nil
+	return in, nil
 }
 
 // abandoned recognizes a file that Save left behind. A recent one can belong
@@ -126,6 +133,12 @@ func (in *Inbox) Mkdir(name string) (string, error) {
 	return firstFree(name, func(candidate string) error { return in.root.Mkdir(candidate, 0o700) })
 }
 
+// reserved recognizes the names of unfinished files. Case is ignored, because
+// it makes no difference on most Macs.
+func reserved(name string) bool {
+	return len(name) >= len(partialPrefix) && strings.EqualFold(name[:len(partialPrefix)], partialPrefix)
+}
+
 // CheckName reports whether a name sent by a peer is a plain, safe file name.
 func CheckName(name string) error {
 	switch {
@@ -133,7 +146,7 @@ func CheckName(name string) error {
 		len(name) > maxNameBytes,
 		!utf8.ValidString(name),
 		strings.ContainsAny(name, `/\`),
-		strings.HasPrefix(name, partialPrefix),
+		reserved(name),
 		strings.ContainsFunc(name, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) }):
 		return ErrBadName
 	}
@@ -164,25 +177,31 @@ func reusable(info fs.FileInfo) bool {
 
 // openResumable opens the unfinished file of a checksum and locks it until it
 // is closed. It returns nil when another transfer owns it, in this receiver
-// or in another one with the same inbox.
+// or in another one with the same inbox. Only the owner may write or remove
+// the file, so everything else happens after the lock.
 func (in *Inbox) openResumable(name string) *os.File {
-	if info, err := in.root.Lstat(name); err == nil && !reusable(info) {
-		_ = in.root.Remove(name)
-	}
 	f, err := in.root.OpenFile(name, os.O_RDWR|os.O_CREATE|syscall.O_NONBLOCK, 0o600)
 	if err != nil {
 		return nil
 	}
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
-		// The previous owner can have finished it between the open and the lock.
-		opened, errOpened := f.Stat()
-		named, errNamed := in.root.Lstat(name)
-		if errOpened == nil && errNamed == nil && os.SameFile(opened, named) && reusable(opened) {
-			return f
-		}
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		f.Close()
+		return nil
 	}
-	f.Close()
-	return nil
+	// The previous owner can have finished it between the open and the lock.
+	opened, errOpened := f.Stat()
+	named, errNamed := in.root.Lstat(name)
+	if errOpened != nil || errNamed != nil || !os.SameFile(opened, named) {
+		f.Close()
+		return nil
+	}
+	if !reusable(opened) {
+		// Left by a crash after the finished file got its name.
+		_ = in.root.Remove(name)
+		f.Close()
+		return nil
+	}
+	return f
 }
 
 // File is what a sender announces about a file.
