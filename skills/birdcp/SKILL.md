@@ -49,7 +49,7 @@ birdcp service install   # receives files in the background
 
 `birdcp service install` makes the device accept files from then on, so run it when the user asked to set up birdcp, not as a side effect of a copy. Sending works without it.
 
-If `birdcp` is not installed, point the user to https://github.com/paolomainardi/birdcp#install.
+If `birdcp` is not installed, suggest `brew install paolomainardi/tap/birdcp`, or https://github.com/paolomainardi/birdcp#install without Homebrew.
 
 ## Problems
 

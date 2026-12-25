@@ -5,9 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"log/slog"
+	"net"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -343,6 +346,29 @@ func TestTwinFilesContinueTogether(t *testing.T) {
 	for _, name := range names {
 		if got, err := os.ReadFile(filepath.Join(dir, "twins", name)); err != nil || string(got) != body {
 			t.Errorf("%s: %d bytes, %v", name, len(got), err)
+		}
+	}
+}
+
+func TestErrorsAreForPeople(t *testing.T) {
+	dial := func(cause error) error {
+		return &url.Error{Op: "Put", URL: "http://100.90.1.3:44144/v1/files/a", Err: &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", cause)}}
+	}
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{dial(syscall.EHOSTUNREACH), "does not answer"},
+		{dial(syscall.EHOSTDOWN), "does not answer"},
+		{dial(syscall.ENETUNREACH), "does not answer"},
+		{dial(syscall.ETIMEDOUT), "does not answer"},
+		{dial(syscall.ECONNREFUSED), "is not running"},
+		{dial(syscall.EADDRNOTAVAIL), "netbird up"},
+		{&url.Error{Op: "Put", URL: "http://x", Err: errors.New("desktop is not reachable")}, "desktop is not reachable"},
+		{&url.Error{Op: "Put", URL: "http://x", Err: io.EOF}, "connection was lost"},
+	} {
+		if got := explain(tc.err).Error(); !strings.Contains(got, tc.want) || strings.Contains(got, "http://") {
+			t.Errorf("%v: %q, want %q", tc.err, got, tc.want)
 		}
 	}
 }

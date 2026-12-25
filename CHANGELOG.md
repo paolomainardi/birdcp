@@ -4,6 +4,15 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+### Added
+
+- `brew install paolomainardi/tap/birdcp` installs birdcp on macOS and Linux.
+
+### Fixed
+
+- A copy to a device that is off says so, instead of showing a network error.
+- The background service still starts after a package manager upgrades birdcp.
+
 ## [0.1.0] - 2026-12-25
 
 ### Added
