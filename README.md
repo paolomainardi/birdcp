@@ -83,8 +83,6 @@ With [Homebrew](https://brew.sh), on macOS and Linux:
 brew install paolomainardi/tap/birdcp
 ```
 
-After `brew upgrade`, run `birdcp service install` again to restart the background service with the new version.
-
 Without Homebrew, download the archive for your system from the [releases page](https://github.com/paolomainardi/birdcp/releases) and put `birdcp` in a directory of your `PATH`, such as `/usr/local/bin`. Or build it with [Go](https://go.dev/dl/) 1.27 or later:
 
 ```sh
@@ -153,7 +151,27 @@ Run it again. What happens depends on what you were copying:
 - `-inbox <dir>` changes where files land, for example `birdcp service install -inbox ~/Desktop`.
 - `-max-size <bytes>` refuses larger files.
 - `-no-notify` turns off desktop notifications.
+- `-no-update-check` stops looking for new versions.
 - `-port <port>` changes the port. Pass the same `-port` when you copy to this device.
+
+## Updates
+
+birdcp tells you when a new version is out, with the command for the way you installed it: Homebrew, pacman, `go install` or a download.
+
+```console
+$ birdcp photo.png desktop:
+To desktop
+✓ photo.png     2.1 MB
+In ~/Downloads/birdcp
+
+birdcp 0.1.4 is available (you have 0.1.3)
+  run brew upgrade birdcp
+```
+
+- **You decide when.** birdcp never updates itself. After you upgrade, the background service switches to the new version by itself, once nothing is being received.
+- **Copies never wait for it.** The background service asks GitHub once a day.
+- **Only for people.** Scripts and AI agents do not see the message.
+- **To turn it off**, run `birdcp service install -no-update-check`.
 
 ## Use it from an AI agent
 
@@ -171,6 +189,7 @@ This writes it to `~/.agents/skills`, which many agents read, and to `~/.claude/
 
 - **`none of your devices is "desktop"`**: run `birdcp login` again on this device.
 - **`the other device does not know this one`**: run `birdcp login` again on the receiving device.
+- **`the netbird command is not installed or not in PATH`**: install NetBird, or run the command in a terminal where `netbird version` works.
 - **`birdcp is not running on the other device`**: run `birdcp service install` there.
 - **`the other device does not answer`**: check that it is on, then the [access policy](docs/netbird.md#1-let-the-devices-reach-each-other).
 - **`this NetBird server does not offer device sign-in`** or **`sign-in discovery`** errors: your server uses its own identity provider. Pass it with `birdcp login -issuer <url> -client-id <id>`.
@@ -182,6 +201,8 @@ On Linux, user services stop when you log out. To keep receiving, run `loginctl 
 ## How it stays safe
 
 `birdcp login` asks the NetBird server which devices are yours, saves their names and addresses, and discards the sign-in token. The receiver listens on the NetBird address only and compares each sender with that list and with the live NetBird status. NetBird ties each address to a device's key, so another device cannot pretend to be yours.
+
+Once a day, the background service asks GitHub for the latest version of birdcp. GitHub sees your IP address and your birdcp version, and nothing about your files or devices. You can [turn it off](#updates).
 
 The reasons and the limits are in [the design decision](docs/adr/0001-trust-the-users-own-devices.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 

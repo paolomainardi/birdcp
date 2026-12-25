@@ -34,8 +34,12 @@ type Peer struct {
 	Status string `json:"status"`
 }
 
-// ErrNotConnected means the NetBird client is not connected.
-var ErrNotConnected = errors.New("NetBird is not connected: run `netbird up`")
+var (
+	// ErrNotConnected means the NetBird client is not connected.
+	ErrNotConnected = errors.New("NetBird is not connected: run `netbird up`")
+	// ErrNotInstalled means there is no netbird command.
+	ErrNotInstalled = errors.New("the netbird command is not installed or not in PATH")
+)
 
 // Read runs `netbird status --json` and parses its output.
 func Read(ctx context.Context) (*Status, error) {
@@ -44,7 +48,7 @@ func Read(ctx context.Context) (*Status, error) {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
-			return nil, errors.New("the netbird command is not installed or not in PATH")
+			return nil, ErrNotInstalled
 		}
 		return nil, fmt.Errorf("netbird status: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}

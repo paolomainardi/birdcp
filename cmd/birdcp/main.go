@@ -11,12 +11,14 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -30,6 +32,7 @@ import (
 	"github.com/paolomainardi/birdcp/internal/send"
 	"github.com/paolomainardi/birdcp/internal/service"
 	"github.com/paolomainardi/birdcp/internal/ui"
+	"github.com/paolomainardi/birdcp/internal/update"
 )
 
 // version is set by the release build.
@@ -137,6 +140,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runSkill(args, stdout, stderr)
 	case "version", "-version", "--version":
 		fmt.Fprintln(stdout, "birdcp", buildVersion())
+		announceUpdate(ctx, stdout, stderr)
 		return nil
 	case "help", "-h", "-help", "--help":
 		printHelp(stdout)
@@ -275,6 +279,7 @@ func runDevices(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	if err != nil {
 		return err
 	}
+	defer announceUpdate(ctx, stdout, stderr)
 	return printDevices(ctx, ui.New(stdout), snap, st, *port)
 }
 
@@ -399,6 +404,7 @@ func runCopy(ctx context.Context, args []string, stdout, stderr io.Writer) error
 			return snap.Verify(now, d)
 		},
 	})
+	defer announceUpdate(ctx, stdout, stderr)
 	return sendAll(ctx, client, d.Name, paths, *recursive, ui.New(stdout), ui.New(stderr))
 }
 
@@ -516,6 +522,7 @@ type receiveOptions struct {
 	inbox    *string
 	maxSize  *int64
 	noNotify *bool
+	noUpdate *bool
 }
 
 func maxSizeFlag(fs *flag.FlagSet) *int64 {
@@ -554,6 +561,7 @@ func receiveFlags(fs *flag.FlagSet) (receiveOptions, error) {
 		inbox:    fs.String("inbox", dir, "`directory` for received files"),
 		maxSize:  maxSizeFlag(fs),
 		noNotify: fs.Bool("no-notify", false, "do not show desktop notifications"),
+		noUpdate: fs.Bool("no-update-check", false, "do not look for a new birdcp release once a day"),
 	}, nil
 }
 
@@ -581,7 +589,34 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 			go notify.Send(context.WithoutCancel(ctx), "File from "+from.Name, name)
 		}
 	}
-	return serve(ctx, srv, *opts.port, *opts.inbox, log)
+	if path, err := update.DefaultPath(); err == nil {
+		if *opts.noUpdate {
+			_ = update.Forget(path)
+		} else {
+			go update.Watch(ctx, path, buildVersion())
+		}
+	}
+	exe, err := service.Executable(os.Args[0])
+	if err != nil {
+		return err
+	}
+	serving, stop := context.WithCancel(ctx)
+	defer stop()
+	var replaced atomic.Bool
+	go func() {
+		if upgraded(serving, exe, retryEvery, func() bool { return srv.Idle(retryEvery) }) {
+			replaced.Store(true)
+			stop()
+		}
+	}()
+	if err := serve(serving, srv, *opts.port, *opts.inbox, log); err != nil || !replaced.Load() || ctx.Err() != nil {
+		return err
+	}
+	log.Info("birdcp was upgraded, starting the new version")
+	// The new version takes over this process, so systemd and launchd do not
+	// see it end.
+	//nolint:gosec // the same path and arguments this process was started with
+	return syscall.Exec(exe, append([]string{exe}, os.Args[1:]...), os.Environ())
 }
 
 // shortDir writes the home directory as "~".
@@ -746,12 +781,17 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		if err != nil {
 			return err
 		}
+		// The service gets the PATH of this command.
+		if _, err := exec.LookPath("netbird"); err != nil {
+			return netbird.ErrNotInstalled
+		}
 		path, err := service.Install(ctx, []string{
 			"receive",
 			"-port=" + strconv.Itoa(int(*opts.port)),
 			"-inbox=" + dir,
 			"-max-size=" + strconv.FormatInt(*opts.maxSize, 10),
 			"-no-notify=" + strconv.FormatBool(*opts.noNotify),
+			"-no-update-check=" + strconv.FormatBool(*opts.noUpdate),
 		})
 		if err != nil {
 			return err
