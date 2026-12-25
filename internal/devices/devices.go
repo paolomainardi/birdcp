@@ -96,9 +96,15 @@ func (s *Snapshot) ByIP(addr netip.Addr) (Device, bool) {
 	return s.Devices[i], true
 }
 
-// Find returns the devices a name can mean: the one with exactly that name,
-// or every device whose name contains it. Case is ignored.
+// Find returns the devices a name or an address can mean: the one with exactly
+// that name, or every device whose name contains it. Case is ignored.
 func (s *Snapshot) Find(name string) []Device {
+	if addr, err := netip.ParseAddr(name); err == nil {
+		if d, ok := s.ByIP(addr); ok {
+			return []Device{d}
+		}
+		return nil
+	}
 	name = strings.ToLower(name)
 	var found []Device
 	for _, d := range s.Devices {

@@ -109,7 +109,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	switch name {
 	case "login":
 		return runLogin(ctx, args, stdout, stderr)
-	case "devices":
+	case "devices", "peers":
 		return runDevices(ctx, args, stdout, stderr)
 	case "send":
 		return runSend(ctx, args, stdout, stderr)
@@ -320,7 +320,7 @@ func runSend(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	found := snap.Find(fs.Arg(0))
 	switch len(found) {
 	case 0:
-		return fmt.Errorf("none of your devices is called %q: run `birddrop devices` to list them, or `birddrop login` if it is new", fs.Arg(0))
+		return fmt.Errorf("none of your devices is %q: run `birddrop devices` to list them, or `birddrop login` if it is new", fs.Arg(0))
 	case 1:
 	default:
 		names := make([]string, len(found))

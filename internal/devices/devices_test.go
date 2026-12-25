@@ -78,8 +78,8 @@ func TestVerify(t *testing.T) {
 }
 
 func TestFind(t *testing.T) {
-	s := &Snapshot{Devices: []Device{{Name: "mac"}, {Name: "mac-work"}, {Name: "arch-p620"}}}
-	for name, want := range map[string]int{"mac": 1, "MAC": 1, "ma": 2, "work": 1, "p620": 1, "x": 0, "": 0} {
+	s := &Snapshot{Devices: []Device{{Name: "mac", IP: netip.MustParseAddr("100.90.1.7")}, {Name: "mac-work"}, {Name: "arch-p620"}}}
+	for name, want := range map[string]int{"mac": 1, "MAC": 1, "ma": 2, "work": 1, "p620": 1, "100.90.1.7": 1, "100.90.1.8": 0, "x": 0, "": 0} {
 		if got := s.Find(name); len(got) != want {
 			t.Errorf("Find(%q) = %v, want %d", name, got, want)
 		}
