@@ -14,7 +14,6 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/paolomainardi/birdcp/internal/devices"
@@ -54,31 +53,6 @@ type Server struct {
 	Log      *slog.Logger
 	// MaxSize is the largest accepted file in bytes. Zero means no limit.
 	MaxSize int64
-
-	mu       sync.Mutex // guards active and lastDone
-	active   int
-	lastDone time.Time
-}
-
-// Idle reports that nothing is being received, and nothing was for a while:
-// the files of a folder come in separate requests.
-func (s *Server) Idle(while time.Duration) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.active == 0 && time.Since(s.lastDone) >= while
-}
-
-// begin counts a request until the returned function is called.
-func (s *Server) begin() func() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.active++
-	return func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		s.active--
-		s.lastDone = time.Now()
-	}
 }
 
 // Handler returns the HTTP handler of the receiver.
@@ -87,7 +61,6 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/dirs/{path...}", func(w http.ResponseWriter, r *http.Request) {
 		if from, ok := s.authorize(w, r); ok {
-			defer s.begin()()
 			s.mkdir(w, r, from)
 		}
 	})
@@ -115,7 +88,6 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "too many transfers at once, try again", http.StatusServiceUnavailable)
 			return
 		}
-		defer s.begin()()
 		s.store(w, r, from)
 	})
 	return mux

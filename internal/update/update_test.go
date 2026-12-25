@@ -104,6 +104,7 @@ func TestHowTo(t *testing.T) {
 	}{
 		{link, false, "run `brew upgrade birdcp`"},
 		{owned, false, "run `sudo pacman -Syu`"},
+		{owned, true, "run `sudo pacman -Syu`"},
 		{downloaded, false, "see " + downloadPage},
 		{downloaded, true, "run `go install github.com/paolomainardi/birdcp/cmd/birdcp@latest`"},
 	} {

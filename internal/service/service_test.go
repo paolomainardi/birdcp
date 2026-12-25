@@ -53,8 +53,8 @@ func TestExecutableKeepsTheLink(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	for arg0, want := range map[string]string{"birdcp-link": link, link: link, "other": exe, "missing": exe} {
-		if got, err := Executable(arg0); err != nil || got != want {
-			t.Errorf("Executable(%q) = %q, %v, want %q", arg0, got, err, want)
+		if got, err := executable(arg0); err != nil || got != want {
+			t.Errorf("executable(%q) = %q, %v, want %q", arg0, got, err, want)
 		}
 	}
 }

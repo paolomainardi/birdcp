@@ -594,20 +594,7 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 			go update.Watch(ctx, path, buildVersion())
 		}
 	}
-	exe, err := service.Executable(os.Args[0])
-	if err != nil {
-		return err
-	}
-	serving, stop := untilUpgraded(ctx, exe, func() bool { return srv.Idle(upgradeEvery) })
-	defer stop()
-	if err := serve(serving, srv, *opts.port, *opts.inbox, log); err != nil {
-		return err
-	}
-	if !errors.Is(context.Cause(serving), errUpgraded) || ctx.Err() != nil {
-		return nil
-	}
-	log.Info("birdcp was upgraded, starting the new version")
-	return restart(exe)
+	return serve(ctx, srv, *opts.port, *opts.inbox, log)
 }
 
 // shortDir writes the home directory as "~".

@@ -129,10 +129,10 @@ func howTo(ctx context.Context, exe string, fromGo bool) string {
 	switch {
 	case strings.Contains(exe, "/Cellar/birdcp/"):
 		return "run `brew upgrade birdcp`"
-	case fromGo:
-		return "run `go install github.com/paolomainardi/birdcp/cmd/birdcp@latest`"
 	case exec.CommandContext(ctx, "pacman", "-Qqo", exe).Run() == nil:
 		return "run `sudo pacman -Syu`"
+	case fromGo:
+		return "run `go install github.com/paolomainardi/birdcp/cmd/birdcp@latest`"
 	}
 	return "see " + downloadPage
 }

@@ -8,10 +8,6 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 - birdcp tells you when a new version is available and how to get it. `birdcp service install -no-update-check` turns it off.
 
-### Changed
-
-- The background service switches to the new version by itself after an upgrade. Run `birdcp service install` once more to upgrade from an earlier version.
-
 ### Fixed
 
 - `birdcp service install` stops with an error when it cannot find the `netbird` command, instead of reporting success.
