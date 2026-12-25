@@ -260,7 +260,7 @@ func (c *Client) do(req *http.Request) (receive.Reply, error) {
 			return reply, errors.New("the other device does not answer: check that it is on, and that a NetBird access policy allows the birdcp port")
 		}
 		if lost(err) {
-			return reply, errors.New("the connection was lost: run the same command again")
+			return reply, errors.New("the connection was lost: copy this file again to continue it")
 		}
 		return reply, err
 	}

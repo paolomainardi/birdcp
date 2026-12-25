@@ -443,7 +443,7 @@ func sendAll(ctx context.Context, client *send.Client, device string, paths []st
 		})
 		bar.Clear()
 		if ctx.Err() != nil {
-			return errors.New("stopped: run the same command again to continue")
+			return errors.New("stopped: copy the unfinished file again to continue it")
 		}
 		if err != nil {
 			failed = true

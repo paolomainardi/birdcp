@@ -19,7 +19,7 @@ The files land in `~/Downloads/birdcp` on the other device. You can [choose anot
 - Files go straight from one device to the other, through NetBird's encrypted tunnel.
 - A device accepts files only from devices that belong to the same NetBird user.
 - An existing file is never overwritten: a second `notes.pdf` becomes `notes (1).pdf`.
-- A large file that is interrupted continues where it stopped when you run the same command again.
+- A large file that is interrupted continues where it stopped when you copy it again.
 - No NetBird credential is stored on your devices.
 
 ## What you need
