@@ -4,6 +4,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-25
+
 ### Added
 
 - `birdcp login` signs in to NetBird and saves the list of your own devices.
@@ -14,4 +16,5 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 - `birdcp completion` prints the completion script for bash, fish and zsh.
 - A skill in `skills/birdcp` teaches AI coding agents to use birdcp.
 
-[Unreleased]: https://github.com/paolomainardi/birdcp/commits/main
+[Unreleased]: https://github.com/paolomainardi/birdcp/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/paolomainardi/birdcp/releases/tag/v0.1.0
