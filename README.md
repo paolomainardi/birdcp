@@ -12,14 +12,9 @@
 > [!WARNING]
 > birddrop is experimental. Commands and the protocol can change between versions.
 
-```console
-$ birddrop send desktop holiday.jpg notes.pdf
-To desktop
-✓ holiday.jpg     2.4 MB
-✓ notes.pdf     318.0 kB
-```
+<p align="center"><img src="assets/screenshot.png" width="760" alt="birddrop devices lists five devices and shows which are ready. birddrop send delivers notes.txt and big.bin to home-desktop with a progress bar, and reports that missing.txt does not exist."></p>
 
-The files land in `~/Downloads/birddrop` on the other device.
+The files land in `~/Downloads/birddrop` on the other device. You can [choose another directory](#use).
 
 - Files go straight from one device to the other, through NetBird's encrypted tunnel.
 - A device accepts files only from devices that belong to the same NetBird user.
@@ -75,7 +70,7 @@ When you add a new device to NetBird, run `birddrop login` again on the others. 
 
 `receive` and `service install` take the same options:
 
-- `-inbox <dir>` changes where files land.
+- `-inbox <dir>` changes where files land, for example `birddrop service install -inbox ~/Desktop`.
 - `-max-size <bytes>` refuses larger files.
 - `-no-notify` turns off desktop notifications.
 - `-port <port>` changes the port. Pass the same `-port` to `send`.
