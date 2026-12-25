@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/paolomainardi/birddrop/internal/netbird"
+	"github.com/paolomainardi/birdcp/internal/netbird"
 )
 
 const accessToken = "secret-access-token"

@@ -32,7 +32,7 @@ func command(goos, title, message string) (string, []string) {
 			"--", title, message,
 		}
 	case "linux":
-		return "notify-send", []string{"--app-name=birddrop", "--", title, message}
+		return "notify-send", []string{"--app-name=birdcp", "--", title, message}
 	}
 	return "", nil
 }

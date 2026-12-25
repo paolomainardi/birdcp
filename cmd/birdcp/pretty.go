@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/paolomainardi/birddrop/internal/ui"
+	"github.com/paolomainardi/birdcp/internal/ui"
 )
 
 // prettyHandler shows the receiver's log to a person at a terminal. The

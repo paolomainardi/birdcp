@@ -1,4 +1,4 @@
-// Package ui draws birddrop's terminal output.
+// Package ui draws birdcp's terminal output.
 //
 // Colors and moving parts appear on a terminal only. Piped output is plain
 // text, one line per result. NO_COLOR and TERM=dumb are respected.

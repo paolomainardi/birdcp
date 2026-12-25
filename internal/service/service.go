@@ -18,12 +18,12 @@ import (
 )
 
 const (
-	unitName = "birddrop.service"
-	label    = "io.github.paolomainardi.birddrop"
+	unitName = "birdcp.service"
+	label    = "io.github.paolomainardi.birdcp"
 )
 
 // Install writes the service definition and starts it. args are the
-// arguments of the birddrop command the service runs.
+// arguments of the birdcp command the service runs.
 func Install(ctx context.Context, args []string) (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -41,7 +41,7 @@ func Install(ctx context.Context, args []string) (string, error) {
 			return "", err
 		}
 		// launchd hands services a short PATH that misses Homebrew and /usr/local.
-		content = plist(command, os.Getenv("PATH"), filepath.Join(home, "Library", "Logs", "birddrop.log"))
+		content = plist(command, os.Getenv("PATH"), filepath.Join(home, "Library", "Logs", "birdcp.log"))
 	} else {
 		content = unit(command, os.Getenv("PATH"))
 	}
@@ -102,7 +102,7 @@ func definitionPath(goos string) (string, error) {
 		}
 		return filepath.Join(home, "Library", "LaunchAgents", label+".plist"), nil
 	}
-	return "", fmt.Errorf("birddrop cannot install a service on %s", goos)
+	return "", fmt.Errorf("birdcp cannot install a service on %s", goos)
 }
 
 func domain() string { return "gui/" + strconv.Itoa(os.Getuid()) }
@@ -122,7 +122,7 @@ func unit(command []string, path string) string {
 		quoted[i] = strings.ReplaceAll(unitQuote(arg), "$", "$$")
 	}
 	return `[Unit]
-Description=birddrop receiver
+Description=birdcp receiver
 
 [Service]
 ExecStart=` + strings.Join(quoted, " ") + `

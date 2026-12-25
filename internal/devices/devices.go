@@ -1,6 +1,6 @@
 // Package devices stores the list of devices that belong to the signed-in user.
 //
-// The list is a snapshot taken by `birddrop login`. It holds names and
+// The list is a snapshot taken by `birdcp login`. It holds names and
 // addresses only, never a credential.
 package devices
 
@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/paolomainardi/birddrop/internal/netbird"
+	"github.com/paolomainardi/birdcp/internal/netbird"
 )
 
 // Device is one of the user's own devices.
@@ -35,8 +35,8 @@ type Snapshot struct {
 	Devices       []Device  `json:"devices"`
 }
 
-// ErrNoSnapshot means `birddrop login` has not run on this device.
-var ErrNoSnapshot = errors.New("no device list yet: run `birddrop login`")
+// ErrNoSnapshot means `birdcp login` has not run on this device.
+var ErrNoSnapshot = errors.New("no device list yet: run `birdcp login`")
 
 // DefaultPath is where the snapshot is stored.
 func DefaultPath() (string, error) {
@@ -44,7 +44,7 @@ func DefaultPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "birddrop", "devices.json"), nil
+	return filepath.Join(dir, "birdcp", "devices.json"), nil
 }
 
 // Load reads a snapshot.
@@ -58,7 +58,7 @@ func Load(path string) (*Snapshot, error) {
 	}
 	var s Snapshot
 	if err := json.Unmarshal(data, &s); err != nil {
-		return nil, fmt.Errorf("%s is damaged, run `birddrop login` again: %w", path, err)
+		return nil, fmt.Errorf("%s is damaged, run `birdcp login` again: %w", path, err)
 	}
 	return &s, nil
 }
@@ -122,14 +122,14 @@ func (s *Snapshot) Find(name string) []Device {
 // NetBird status reports at that address, on the same network.
 func (s *Snapshot) Verify(st *netbird.Status, d Device) error {
 	if !sameURL(st.Management.URL, s.ManagementURL) {
-		return fmt.Errorf("this device is now on another NetBird network (%s): run `birddrop login`", st.Management.URL)
+		return fmt.Errorf("this device is now on another NetBird network (%s): run `birdcp login`", st.Management.URL)
 	}
 	p, ok := st.Peer(d.IP)
 	if !ok {
 		return fmt.Errorf("%s (%s) is not reachable from this device", d.Name, d.IP)
 	}
 	if p.Label() != strings.ToLower(d.Name) {
-		return fmt.Errorf("%s is now %q in NetBird: run `birddrop login`", d.IP, p.Label())
+		return fmt.Errorf("%s is now %q in NetBird: run `birdcp login`", d.IP, p.Label())
 	}
 	return nil
 }

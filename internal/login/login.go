@@ -20,8 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/paolomainardi/birddrop/internal/devices"
-	"github.com/paolomainardi/birddrop/internal/netbird"
+	"github.com/paolomainardi/birdcp/internal/devices"
+	"github.com/paolomainardi/birdcp/internal/netbird"
 )
 
 // DefaultClientID is the OAuth client the NetBird CLI uses for device sign-in.
@@ -148,7 +148,7 @@ func (c *client) deviceToken(ctx context.Context, issuer *url.URL, clientID stri
 	c.prompt(link, code)
 
 	ctx, cancel := context.WithTimeoutCause(ctx, time.Duration(auth.ExpiresIn)*time.Second,
-		errors.New("the sign-in link expired: run `birddrop login` again"))
+		errors.New("the sign-in link expired: run `birdcp login` again"))
 	defer cancel()
 	interval := time.Duration(max(auth.Interval, 5)) * time.Second
 	poll := url.Values{
@@ -178,7 +178,7 @@ func (c *client) deviceToken(ctx context.Context, issuer *url.URL, clientID stri
 		case ok && oe.Code == "access_denied":
 			return "", errors.New("the sign-in was denied")
 		case ok && oe.Code == "expired_token":
-			return "", errors.New("the sign-in link expired: run `birddrop login` again")
+			return "", errors.New("the sign-in link expired: run `birdcp login` again")
 		default:
 			return "", fmt.Errorf("sign-in: %w", err)
 		}

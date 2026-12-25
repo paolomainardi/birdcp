@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/paolomainardi/birddrop/internal/devices"
-	"github.com/paolomainardi/birddrop/internal/inbox"
+	"github.com/paolomainardi/birdcp/internal/devices"
+	"github.com/paolomainardi/birdcp/internal/inbox"
 )
 
 // DefaultPort is the TCP port the receiver listens on.
@@ -33,14 +33,14 @@ type Reply struct {
 	Dir string `json:"dir,omitempty"`
 }
 
-// Server is the receiving side of birddrop.
+// Server is the receiving side of birdcp.
 type Server struct {
 	Inbox *inbox.Inbox
 	// Dir tells the sender where files land, for example "~/Downloads".
 	Dir string
 	// Authorize returns the user's device at an address, or an error.
 	Authorize func(context.Context, netip.Addr) (devices.Device, error)
-	// Received is called after a file is stored. It may be nil.
+	// Received is called for each stored file and each new folder. It may be nil.
 	Received func(from devices.Device, name string)
 	Log      *slog.Logger
 	// MaxSize is the largest accepted file in bytes. Zero means no limit.
@@ -51,7 +51,12 @@ type Server struct {
 func (s *Server) Handler() http.Handler {
 	slots := make(chan struct{}, maxTransfers)
 	mux := http.NewServeMux()
-	mux.HandleFunc("PUT /v1/files/{name}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/dirs/{path...}", func(w http.ResponseWriter, r *http.Request) {
+		if from, ok := s.authorize(w, r); ok {
+			s.mkdir(w, r, from)
+		}
+	})
+	mux.HandleFunc("PUT /v1/files/{path...}", func(w http.ResponseWriter, r *http.Request) {
 		// Authorization comes first: nothing else is said to other devices.
 		from, ok := s.authorize(w, r)
 		if !ok {
@@ -84,8 +89,33 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) (devices.Devi
 	return devices.Device{}, false
 }
 
+// mkdir creates a directory. A top-level one always gets a new name, so a
+// folder is never mixed with one that is already in the inbox.
+func (s *Server) mkdir(w http.ResponseWriter, r *http.Request, from devices.Device) {
+	saved, err := s.Inbox.Mkdir(r.PathValue("path"))
+	switch {
+	case errors.Is(err, inbox.ErrBadName):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	case err != nil:
+		s.Log.Error("could not create a folder", "from", from.Name, "error", err)
+		http.Error(w, "the receiver could not create the folder", http.StatusInternalServerError)
+		return
+	}
+	if s.Received != nil && !strings.Contains(saved, "/") {
+		s.Received(from, saved+"/")
+	}
+	s.reply(w, saved)
+}
+
+func (s *Server) reply(w http.ResponseWriter, saved string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.MarshalWrite(w, Reply{Name: saved, Dir: s.Dir})
+}
+
 func (s *Server) store(w http.ResponseWriter, r *http.Request, from devices.Device) {
-	name := r.PathValue("name")
+	name := r.PathValue("path")
 	if r.ContentLength < 0 {
 		http.Error(w, "the file size is missing", http.StatusLengthRequired)
 		return
@@ -112,12 +142,11 @@ func (s *Server) store(w http.ResponseWriter, r *http.Request, from devices.Devi
 		return
 	}
 	s.Log.Info("received a file", "from", from.Name, "file", saved, "bytes", r.ContentLength)
-	if s.Received != nil {
+	// The files of a folder are announced once, when the folder is created.
+	if s.Received != nil && !strings.Contains(saved, "/") {
 		s.Received(from, saved)
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	_ = json.MarshalWrite(w, Reply{Name: saved, Dir: s.Dir})
+	s.reply(w, saved)
 }
 
 // Serve handles requests on l until ctx is done.

@@ -8,5 +8,5 @@ changelog=$(mktemp)
 trap 'rm -f "$changelog"' EXIT
 git show origin/main:CHANGELOG.md > "$changelog"
 sh scripts/changelog.sh notes "$version" "$changelog" > /dev/null
-git tag --annotate "v$version" --message "birddrop $version" origin/main
+git tag --annotate "v$version" --message "birdcp $version" origin/main
 git push origin "refs/tags/v$version"

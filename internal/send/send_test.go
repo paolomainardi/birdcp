@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/paolomainardi/birddrop/internal/devices"
-	"github.com/paolomainardi/birddrop/internal/inbox"
-	"github.com/paolomainardi/birddrop/internal/receive"
+	"github.com/paolomainardi/birdcp/internal/devices"
+	"github.com/paolomainardi/birdcp/internal/inbox"
+	"github.com/paolomainardi/birdcp/internal/receive"
 )
 
 // receiver starts a real receiver on loopback.
@@ -72,7 +72,7 @@ func TestSendAndReceive(t *testing.T) {
 
 func TestRefusedSender(t *testing.T) {
 	c, dir := receiver(t, false, 0)
-	if _, err := c.File(t.Context(), file(t, "a.txt", "hello"), nil); err == nil || !strings.Contains(err.Error(), "birddrop login") {
+	if _, err := c.File(t.Context(), file(t, "a.txt", "hello"), nil); err == nil || !strings.Contains(err.Error(), "birdcp login") {
 		t.Fatalf("err = %v", err)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
@@ -91,5 +91,54 @@ func TestDirectoryIsRefused(t *testing.T) {
 	c, _ := receiver(t, true, 0)
 	if _, err := c.File(t.Context(), t.TempDir(), nil); err == nil {
 		t.Fatal("a directory was sent")
+	}
+}
+
+func TestDir(t *testing.T) {
+	c, inboxDir := receiver(t, true, 0)
+	src := filepath.Join(t.TempDir(), "trip")
+	for name, body := range map[string]string{"a.txt": "a", "day 1/100%.txt": "b", "day 1/.hidden": "", "empty/": ""} {
+		p := filepath.Join(src, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasSuffix(name, "/") {
+			if err := os.MkdirAll(p, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("/etc/passwd", filepath.Join(src, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"trip", "trip (1)"} {
+		sent, err := c.Dir(t.Context(), src, nil, func(name string, err error) { t.Errorf("%s: %v", name, err) })
+		if err != nil || sent.Name != want || sent.Files != 3 || sent.Skipped != 1 || sent.Size != 2 {
+			t.Fatalf("sent = %+v, %v, want %s", sent, err, want)
+		}
+		got, err := os.ReadFile(filepath.Join(inboxDir, want, "day 1", "100%.txt"))
+		if err != nil || string(got) != "b" {
+			t.Fatalf("content = %q, %v", got, err)
+		}
+		if info, err := os.Stat(filepath.Join(inboxDir, want, "empty")); err != nil || !info.IsDir() {
+			t.Fatalf("empty folder: %v", err)
+		}
+	}
+}
+
+func TestDirReportsEachProblem(t *testing.T) {
+	c, _ := receiver(t, true, 2)
+	src := t.TempDir()
+	for name, body := range map[string]string{"big": "12345", "ok": "1"} {
+		if err := os.WriteFile(filepath.Join(src, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var failed []string
+	sent, err := c.Dir(t.Context(), src, nil, func(name string, _ error) { failed = append(failed, name) })
+	if err != nil || sent.Files != 1 || strings.Join(failed, ",") != "big" {
+		t.Fatalf("sent = %+v, %v, failed %v", sent, err, failed)
 	}
 }

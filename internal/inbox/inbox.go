@@ -13,6 +13,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -27,7 +28,7 @@ var (
 )
 
 const (
-	partialPrefix = ".birddrop-partial-"
+	partialPrefix = ".birdcp-partial-"
 	maxNameBytes  = 255
 	maxCopies     = 10_000
 )
@@ -37,13 +38,13 @@ type Inbox struct {
 	root *os.Root
 }
 
-// DefaultDir is ~/Downloads/birddrop.
+// DefaultDir is ~/Downloads/birdcp.
 func DefaultDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, "Downloads", "birddrop"), nil
+	return filepath.Join(home, "Downloads", "birdcp"), nil
 }
 
 // Open creates the directory if needed and removes unfinished transfers left
@@ -72,6 +73,28 @@ func Open(dir string) (*Inbox, error) {
 // Close releases the directory.
 func (in *Inbox) Close() error { return in.root.Close() }
 
+// checkPath accepts names joined by "/", each of them safe.
+func checkPath(name string) error {
+	for part := range strings.SplitSeq(name, "/") {
+		if err := CheckName(part); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Mkdir creates a directory and returns its name. A top-level name that is
+// taken gets a number; a directory inside another is created as it is.
+func (in *Inbox) Mkdir(name string) (string, error) {
+	if err := checkPath(name); err != nil {
+		return "", err
+	}
+	if strings.Contains(name, "/") {
+		return name, in.root.MkdirAll(name, 0o700)
+	}
+	return firstFree(name, func(candidate string) error { return in.root.Mkdir(candidate, 0o700) })
+}
+
 // CheckName reports whether a name sent by a peer is a plain, safe file name.
 func CheckName(name string) error {
 	switch {
@@ -86,11 +109,12 @@ func CheckName(name string) error {
 	return nil
 }
 
-// Save writes size bytes from r under name and returns the name used. When
+// Save writes size bytes from r under name, which can be a path inside a
+// directory made by Mkdir, and returns the name used. When
 // name is taken, a number is added: "photo.jpg" becomes "photo (1).jpg". The
 // file appears under its final name only after its checksum is verified.
 func (in *Inbox) Save(name string, r io.Reader, size int64, sum []byte) (string, error) {
-	if err := CheckName(name); err != nil {
+	if err := checkPath(name); err != nil {
 		return "", err
 	}
 	partial := partialPrefix + rand.Text()
@@ -121,9 +145,16 @@ func (in *Inbox) Save(name string, r io.Reader, size int64, sum []byte) (string,
 // publish gives the finished file its final name. A hard link fails when the
 // name exists, which makes "never overwrite" safe with parallel transfers.
 func (in *Inbox) publish(partial, name string) (string, error) {
+	return firstFree(name, func(candidate string) error { return in.root.Link(partial, candidate) })
+}
+
+// firstFree calls create with name, then with numbered names, until one is
+// not taken.
+func firstFree(name string, create func(string) error) (string, error) {
+	dir, base := path.Split(name)
 	for i := range maxCopies {
-		candidate := numbered(name, i)
-		err := in.root.Link(partial, candidate)
+		candidate := dir + numbered(base, i)
+		err := create(candidate)
 		if err == nil {
 			return candidate, nil
 		}

@@ -1,8 +1,8 @@
 version: 2
-project_name: birddrop
+project_name: birdcp
 
 builds:
-  - main: ./cmd/birddrop
+  - main: ./cmd/birdcp
     env:
       - CGO_ENABLED=0
     goos: [linux, darwin]

@@ -1,4 +1,4 @@
-// Command birddrop sends files between a user's own NetBird devices.
+// Command birdcp sends files between a user's own NetBird devices.
 package main
 
 import (
@@ -21,15 +21,15 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/paolomainardi/birddrop/internal/devices"
-	"github.com/paolomainardi/birddrop/internal/inbox"
-	"github.com/paolomainardi/birddrop/internal/login"
-	"github.com/paolomainardi/birddrop/internal/netbird"
-	"github.com/paolomainardi/birddrop/internal/notify"
-	"github.com/paolomainardi/birddrop/internal/receive"
-	"github.com/paolomainardi/birddrop/internal/send"
-	"github.com/paolomainardi/birddrop/internal/service"
-	"github.com/paolomainardi/birddrop/internal/ui"
+	"github.com/paolomainardi/birdcp/internal/devices"
+	"github.com/paolomainardi/birdcp/internal/inbox"
+	"github.com/paolomainardi/birdcp/internal/login"
+	"github.com/paolomainardi/birdcp/internal/netbird"
+	"github.com/paolomainardi/birdcp/internal/notify"
+	"github.com/paolomainardi/birdcp/internal/receive"
+	"github.com/paolomainardi/birdcp/internal/send"
+	"github.com/paolomainardi/birdcp/internal/service"
+	"github.com/paolomainardi/birdcp/internal/ui"
 )
 
 // version is set by the release build.
@@ -38,7 +38,6 @@ var version = ""
 type commandHelp struct{ name, args, text string }
 
 var commandList = []commandHelp{
-	{"send", "<device> <file>...", "send files to one of your devices"},
 	{"devices", "", "list your devices and which are ready"},
 	{"login", "", "sign in and save the list of your devices"},
 	{"receive", "", "receive files until stopped"},
@@ -49,7 +48,14 @@ var commandList = []commandHelp{
 
 func printHelp(w io.Writer) {
 	u := ui.New(w)
-	u.Line(u.Bold("birddrop"), " sends files between your own NetBird devices.")
+	u.Line(u.Bold("birdcp"), " copies files between your own NetBird devices.")
+	u.Line()
+	u.Line(u.Bold("Copy"))
+	u.Line("  ", u.Accent("birdcp"), " ", u.Dim("[-r] <file>... <device>:"))
+	u.Line()
+	u.Line("  birdcp photo.png desktop:         one file")
+	u.Line("  birdcp *.pdf notes.txt desk:      many files, and a part of the device name")
+	u.Line("  birdcp -r photos 100.90.1.3:      a folder, and a NetBird address")
 	u.Line()
 	u.Line(u.Bold("Commands"))
 	for _, c := range commandList {
@@ -58,10 +64,10 @@ func printHelp(w io.Writer) {
 	}
 	u.Line()
 	u.Line(u.Bold("Start here"), ", on each device")
-	u.Line("  birddrop login")
-	u.Line("  birddrop service install")
+	u.Line("  birdcp login")
+	u.Line("  birdcp service install")
 	u.Line()
-	u.Line(u.Text("Run `birddrop <command> -h` for the options of a command."))
+	u.Line(u.Text("Run `birdcp <command> -h` for the options of a command."))
 }
 
 // These errors mean the message was already printed.
@@ -105,14 +111,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		printHelp(stderr)
 		return errUsage
 	}
+	// A device at the end makes it a copy, even of a file called "devices".
+	if strings.HasSuffix(args[len(args)-1], ":") {
+		return runCopy(ctx, args, stdout, stderr)
+	}
+	all := args
 	name, args := args[0], args[1:]
 	switch name {
 	case "login":
 		return runLogin(ctx, args, stdout, stderr)
 	case "devices", "peers":
 		return runDevices(ctx, args, stdout, stderr)
-	case "send":
-		return runSend(ctx, args, stdout, stderr)
 	case "receive":
 		return runReceive(ctx, args, stderr)
 	case "service":
@@ -122,14 +131,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "__complete":
 		return runComplete(args, stdout)
 	case "version", "-version", "--version":
-		fmt.Fprintln(stdout, "birddrop", buildVersion())
+		fmt.Fprintln(stdout, "birdcp", buildVersion())
 		return nil
 	case "help", "-h", "-help", "--help":
 		printHelp(stdout)
 		return nil
 	}
-	printError(ui.New(stderr), fmt.Errorf("unknown command %q: run `birddrop help`", name))
-	return errUsage
+	return runCopy(ctx, all, stdout, stderr)
 }
 
 func buildVersion() string {
@@ -144,10 +152,10 @@ func buildVersion() string {
 
 // newFlags returns a flag set whose help shows how to call the command.
 func newFlags(synopsis string, stderr io.Writer) *flag.FlagSet {
-	fs := flag.NewFlagSet("birddrop", flag.ContinueOnError)
+	fs := flag.NewFlagSet("birdcp", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, "Usage: birddrop %s\n", synopsis)
+		fmt.Fprintf(stderr, "Usage: birdcp %s\n", synopsis)
 		fs.PrintDefaults()
 	}
 	return fs
@@ -167,6 +175,29 @@ func parse(fs *flag.FlagSet, args []string, minArgs, maxArgs int) error {
 		return errUsage
 	}
 	return nil
+}
+
+func recursiveFlag(fs *flag.FlagSet) *bool {
+	return fs.Bool("r", false, "send folders with everything in them")
+}
+
+// parseMixed accepts flags before, between and after the arguments, as cp
+// does. Everything after "--" is an argument.
+func parseMixed(fs *flag.FlagSet, args []string) ([]string, error) {
+	var out []string
+	for {
+		if err := parse(fs, args, 0, -1); err != nil {
+			return nil, err
+		}
+		rest := fs.Args()
+		if read := len(args) - len(rest); read > 0 && args[read-1] == "--" {
+			return append(out, rest...), nil
+		}
+		if len(rest) == 0 {
+			return out, nil
+		}
+		out, args = append(out, rest[0]), rest[1:]
+	}
 }
 
 func portFlag(fs *flag.FlagSet) *uint16 {
@@ -271,9 +302,9 @@ func printDevices(ctx context.Context, u *ui.UI, snap *devices.Snapshot, st *net
 				case err == nil:
 					rows[i] = row{mark: u.Green("●"), state: u.Green("ready")}
 				case errors.Is(err, syscall.ECONNREFUSED):
-					rows[i] = row{mark: u.Yellow("●"), state: "online, birddrop is not running"}
+					rows[i] = row{mark: u.Yellow("●"), state: "online, birdcp is not running"}
 				case peer.Connected():
-					rows[i] = row{mark: u.Yellow("●"), state: "online, birddrop does not answer"}
+					rows[i] = row{mark: u.Yellow("●"), state: "online, birdcp does not answer"}
 				default:
 					rows[i] = row{mark: u.Dim("○"), state: "offline", dim: true}
 				}
@@ -307,27 +338,39 @@ func probe(ctx context.Context, addr netip.AddrPort) error {
 	return conn.Close()
 }
 
-func runSend(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	fs := newFlags("send [options] <device> <file>...", stderr)
+func runCopy(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := newFlags("[options] <file>... <device>:", stderr)
 	port := portFlag(fs)
-	if err := parse(fs, args, 2, -1); err != nil {
+	recursive := recursiveFlag(fs)
+	args, err := parseMixed(fs, args)
+	if err != nil {
 		return err
+	}
+	if len(args) == 0 {
+		fs.Usage()
+		return errUsage
+	}
+	paths := args[:len(args)-1]
+	device, err := target(args)
+	if err != nil {
+		printError(ui.New(stderr), err)
+		return errUsage
 	}
 	snap, st, err := state(ctx)
 	if err != nil {
 		return err
 	}
-	found := snap.Find(fs.Arg(0))
+	found := snap.Find(device)
 	switch len(found) {
 	case 0:
-		return fmt.Errorf("none of your devices is %q: run `birddrop devices` to list them, or `birddrop login` if it is new", fs.Arg(0))
+		return fmt.Errorf("none of your devices is %q: run `birdcp devices` to list them, or `birdcp login` if it is new", device)
 	case 1:
 	default:
 		names := make([]string, len(found))
 		for i, d := range found {
 			names[i] = d.Name
 		}
-		return fmt.Errorf("%q matches %d devices: %s", fs.Arg(0), len(names), strings.Join(names, ", "))
+		return fmt.Errorf("%q matches %d devices: %s", device, len(names), strings.Join(names, ", "))
 	}
 	d := found[0]
 	if local, err := st.LocalAddr(); err == nil && d.IP == local {
@@ -337,23 +380,50 @@ func runSend(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return err
 	}
 	client := send.New(netip.AddrPortFrom(d.IP, *port))
-	return sendAll(ctx, client, d.Name, fs.Args()[1:], ui.New(stdout), ui.New(stderr))
+	return sendAll(ctx, client, d.Name, paths, *recursive, ui.New(stdout), ui.New(stderr))
+}
+
+// target reads the device from the last argument, written as "device:".
+func target(args []string) (string, error) {
+	last := args[len(args)-1]
+	device, ok := strings.CutSuffix(last, ":")
+	_, statErr := os.Stat(last)
+	host, dir, colon := strings.Cut(last, ":")
+	switch {
+	case ok && device == "":
+		return "", errors.New("the device name is missing before \":\": run `birdcp devices` to list them")
+	case ok && len(args) == 1:
+		return "", fmt.Errorf("nothing to copy: run `birdcp <file> %s`", last)
+	case ok:
+		return device, nil
+	case len(args) == 1 && statErr != nil:
+		return "", fmt.Errorf("unknown command %q: run `birdcp help`", last)
+	case statErr != nil && colon:
+		return "", fmt.Errorf("the other device chooses where files land, so %q cannot be used: run `birdcp <file> %s:`", dir, host)
+	case statErr != nil:
+		return "", fmt.Errorf("the device needs a \":\" at the end: run `birdcp <file> %s:`", last)
+	}
+	return "", fmt.Errorf("the device is missing: run `birdcp %s <device>:`", filepath.Base(last))
 }
 
 const maxNameWidth = 40
 
-func sendAll(ctx context.Context, client *send.Client, device string, paths []string, out, errOut *ui.UI) error {
+func sendAll(ctx context.Context, client *send.Client, device string, paths []string, recursive bool, out, errOut *ui.UI) error {
 	width := 0
 	for _, path := range paths {
-		width = min(max(width, utf8.RuneCountInString(filepath.Base(path))), maxNameWidth)
+		width = min(max(width, utf8.RuneCountInString(shownName(path))), maxNameWidth)
 	}
 	out.Line(out.Dim("To "), out.Bold(device))
 	failed, dir := false, ""
 	for _, path := range paths {
-		name := ui.Pad(ui.Clean(filepath.Base(path)), width)
+		name := ui.Pad(ui.Clean(shownName(path)), width)
 		bar := errOut.Bar(name)
 		start := time.Now()
-		sent, err := client.File(ctx, path, bar.Update)
+		sent, extra, err := sendOne(ctx, client, path, recursive, bar.Update, func(file string, err error) {
+			bar.Clear()
+			failed = true
+			printError(errOut, fmt.Errorf("%s  %w", ui.Clean(filepath.Join(shownName(path), file)), err))
+		})
 		bar.Clear()
 		if ctx.Err() != nil {
 			return errors.New("stopped, the last file was not sent")
@@ -365,10 +435,11 @@ func sendAll(ctx context.Context, client *send.Client, device string, paths []st
 		}
 		dir = sent.Dir
 		detail := fmt.Sprintf("  %9s", ui.Size(sent.Size))
+		detail += extra
 		if took := time.Since(start); took > time.Second {
 			detail += "  in " + took.Round(time.Second).String()
 		}
-		if sent.Name != filepath.Base(path) {
+		if sent.Name != strings.TrimSuffix(shownName(path), "/") {
 			detail += "  saved as " + ui.Clean(sent.Name)
 		}
 		out.OK(name + out.Dim(detail))
@@ -380,6 +451,36 @@ func sendAll(ctx context.Context, client *send.Client, device string, paths []st
 		return errFailed
 	}
 	return nil
+}
+
+// sendOne sends a file, or a folder when recursive is set. extra describes
+// the contents of a folder.
+func sendOne(ctx context.Context, client *send.Client, path string, recursive bool, progress send.Progress, problem send.Problem) (sent send.Sent, extra string, err error) {
+	if info, statErr := os.Stat(path); statErr != nil || !info.IsDir() || !recursive {
+		sent, err = client.File(ctx, path, progress)
+		return sent, "", err
+	}
+	dir, err := client.Dir(ctx, path, progress, problem)
+	extra = fmt.Sprintf("  %d files", dir.Files)
+	if dir.Files == 1 {
+		extra = "  1 file"
+	}
+	if dir.Skipped > 0 {
+		extra += fmt.Sprintf(", %d links skipped", dir.Skipped)
+	}
+	return dir.Sent, extra, err
+}
+
+// shownName is the last part of a path, with a "/" when it is a folder.
+func shownName(path string) string {
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		return filepath.Base(path)
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	return filepath.Base(path) + "/"
 }
 
 type receiveOptions struct {
@@ -465,7 +566,7 @@ func serve(ctx context.Context, srv *receive.Server, port uint16, dir string, lo
 			return nil
 		}
 		if errors.Is(err, syscall.EADDRINUSE) {
-			return fmt.Errorf("port %d is in use: is birddrop already running?", port)
+			return fmt.Errorf("port %d is in use: is birdcp already running?", port)
 		}
 		if err != nil && err.Error() != lastErr {
 			lastErr = err.Error()
@@ -513,20 +614,43 @@ func authorize(ctx context.Context, addr netip.Addr) (devices.Device, error) {
 	if err != nil {
 		return devices.Device{}, err
 	}
-	// Read on each transfer, so a new `birddrop login` applies at once.
+	// Read on each transfer, so a new `birdcp login` applies at once.
 	snap, err := devices.Load(path)
 	if err != nil {
 		return devices.Device{}, err
 	}
 	d, ok := snap.ByIP(addr)
 	if !ok {
-		return devices.Device{}, errors.New("not in your device list: if it is yours, run `birddrop login` on this device")
+		return devices.Device{}, errors.New("not in your device list: if it is yours, run `birdcp login` on this device")
 	}
-	st, err := readStatus(ctx)
+	st, err := recentStatus(ctx)
 	if err != nil {
 		return devices.Device{}, err
 	}
 	return d, snap.Verify(st, d)
+}
+
+const statusMaxAge = 2 * time.Second
+
+var statusCache struct {
+	sync.Mutex
+	status *netbird.Status
+	at     time.Time
+}
+
+// recentStatus avoids one netbird command for each file of a folder.
+func recentStatus(ctx context.Context) (*netbird.Status, error) {
+	statusCache.Lock()
+	defer statusCache.Unlock()
+	if statusCache.status != nil && time.Since(statusCache.at) < statusMaxAge {
+		return statusCache.status, nil
+	}
+	st, err := readStatus(ctx)
+	if err != nil {
+		return nil, err
+	}
+	statusCache.status, statusCache.at = st, time.Now()
+	return st, nil
 }
 
 func state(ctx context.Context) (*devices.Snapshot, *netbird.Status, error) {
@@ -585,7 +709,7 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		if devicesPath, err := devices.DefaultPath(); err == nil {
 			if _, err := devices.Load(devicesPath); err != nil {
 				u.Warn("Files are refused until you sign in")
-				u.Hint("run `birddrop login`")
+				u.Hint("run `birdcp login`")
 			}
 		}
 		return nil

@@ -115,3 +115,37 @@ func TestNumbered(t *testing.T) {
 		t.Errorf("too long: %d", len(got))
 	}
 }
+
+func TestFolders(t *testing.T) {
+	in, dir := open(t)
+	for _, want := range []string{"trip", "trip (1)"} {
+		if got, err := in.Mkdir("trip"); err != nil || got != want {
+			t.Fatalf("Mkdir = %q, %v, want %q", got, err, want)
+		}
+	}
+	if _, err := in.Mkdir("trip (1)/day 1"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := save(in, "trip (1)/day 1/a.txt", "x"); err != nil || got != "trip (1)/day 1/a.txt" {
+		t.Fatalf("Save = %q, %v", got, err)
+	}
+	for _, name := range []string{"trip/../../x", "/trip", "trip/", "trip//x", "../x"} {
+		if _, err := in.Mkdir(name); !errors.Is(err, ErrBadName) {
+			t.Errorf("Mkdir(%q) = %v", name, err)
+		}
+		if _, err := save(in, name, "x"); !errors.Is(err, ErrBadName) {
+			t.Errorf("Save(%q) = %v", name, err)
+		}
+	}
+	// A link that leaves the inbox is not followed.
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := save(in, "link/x", "x"); err == nil {
+		t.Error("wrote through a link")
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Errorf("outside the inbox: %v", entries)
+	}
+}

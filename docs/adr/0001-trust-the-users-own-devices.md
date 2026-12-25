@@ -19,7 +19,7 @@ The NetBird management server knows the owner of each peer. The ways to use that
 
 ## Decision
 
-`birddrop login` signs the user in with the OAuth 2.0 device flow of the NetBird server, reads the user's own peers, and saves their names and addresses. It requests no refresh token and never writes the access token to disk. It refuses to save the list when the current device is not one of the user's own.
+`birdcp login` signs the user in with the OAuth 2.0 device flow of the NetBird server, reads the user's own peers, and saves their names and addresses. It requests no refresh token and never writes the access token to disk. It refuses to save the list when the current device is not one of the user's own.
 
 The receiver listens only on the NetBird address. It accepts a transfer when all of these are true:
 
@@ -34,8 +34,8 @@ Files travel over plain HTTP inside the NetBird tunnel. WireGuard encrypts the t
 ## Consequences
 
 - No credential that can call the NetBird API stays on a device.
-- A new device is refused until the user runs `birddrop login` again on the receiving devices.
+- A new device is refused until the user runs `birdcp login` again on the receiving devices.
 - A device removed from NetBird can no longer connect, even while it is still in the list.
-- If an address moves to a peer of another user with the same name, the list is wrong until the next `birddrop login`.
+- If an address moves to a peer of another user with the same name, the list is wrong until the next `birdcp login`.
 - The NetBird management server is trusted: it decides which devices belong to a user, and it distributes the keys.
 - Peers enrolled with a setup key have no owner and cannot take part.

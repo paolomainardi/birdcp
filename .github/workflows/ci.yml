@@ -70,4 +70,4 @@ jobs:
         with:
           version: v2.20.7
           args: release --snapshot --clean --skip=sbom
-      - run: ./dist/birddrop_linux_amd64_v1/birddrop version
+      - run: ./dist/birdcp_linux_amd64_v1/birdcp version

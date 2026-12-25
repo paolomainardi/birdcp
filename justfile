@@ -7,13 +7,13 @@ govulncheck := "golang.org/x/vuln/cmd/govulncheck@latest"
 default:
     @just --list
 
-# Build ./birddrop
+# Build ./birdcp
 build:
-    go build -trimpath -o birddrop ./cmd/birddrop
+    go build -trimpath -o birdcp ./cmd/birdcp
 
-# Install birddrop into the Go bin directory
+# Install birdcp into the Go bin directory
 install:
-    go install ./cmd/birddrop
+    go install ./cmd/birdcp
 
 # Run the tests
 test:

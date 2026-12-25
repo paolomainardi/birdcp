@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// Status is the part of `netbird status --json` that birddrop uses.
+// Status is the part of `netbird status --json` that birdcp uses.
 type Status struct {
 	DaemonStatus string `json:"daemonStatus"`
 	FQDN         string `json:"fqdn"`

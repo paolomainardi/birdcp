@@ -1,20 +1,20 @@
-<p align="center"><img src="assets/logo.svg" width="112" alt="birddrop logo: a drop-shaped bird landing in a tray"></p>
+<p align="center"><img src="assets/logo.svg" width="112" alt="birdcp logo: a drop-shaped bird landing in a tray"></p>
 
-<h1 align="center">birddrop</h1>
+<h1 align="center">birdcp</h1>
 
-<p align="center">Send files between your own <a href="https://netbird.io">NetBird</a> devices, from the command line.</p>
+<p align="center">Copy files between your own <a href="https://netbird.io">NetBird</a> devices, from the command line.</p>
 
 <p align="center">
-  <a href="https://github.com/paolomainardi/birddrop/actions/workflows/ci.yml"><img src="https://github.com/paolomainardi/birddrop/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://github.com/paolomainardi/birdcp/actions/workflows/ci.yml"><img src="https://github.com/paolomainardi/birdcp/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache 2.0"></a>
 </p>
 
 > [!WARNING]
-> birddrop is experimental. Commands and the protocol can change between versions.
+> birdcp is experimental. Commands and the protocol can change between versions.
 
-<p align="center"><img src="assets/screenshot.png" width="760" alt="birddrop devices lists five devices and shows which are ready. birddrop send delivers notes.txt and big.bin to home-desktop with a progress bar, and reports that missing.txt does not exist."></p>
+<p align="center"><img src="assets/screenshot.png" width="760" alt="birdcp devices lists five devices and shows which are ready. birdcp send delivers notes.txt and big.bin to home-desktop with a progress bar, and reports that missing.txt does not exist."></p>
 
-The files land in `~/Downloads/birddrop` on the other device. You can [choose another directory](#use).
+The files land in `~/Downloads/birdcp` on the other device. You can [choose another directory](#use).
 
 - Files go straight from one device to the other, through NetBird's encrypted tunnel.
 - A device accepts files only from devices that belong to the same NetBird user.
@@ -24,18 +24,18 @@ The files land in `~/Downloads/birddrop` on the other device. You can [choose an
 ## What you need
 
 - Linux or macOS on both devices.
-- NetBird connected on both, each enrolled with **your own user**. Devices enrolled with a setup key have no owner, so birddrop does not list them.
+- NetBird connected on both, each enrolled with **your own user**. Devices enrolled with a setup key have no owner, so birdcp does not list them.
 - A NetBird access policy that lets your devices reach each other on TCP port `44144`.
 - In the NetBird dashboard, `Settings` > `Permissions` > `Restrict dashboard for regular users` turned **off**, unless you are an administrator. With it on, NetBird does not tell you which devices are yours.
 
 ## Install
 
-Download the archive for your system from the [releases page](https://github.com/paolomainardi/birddrop/releases) and put `birddrop` in a directory of your `PATH`, such as `/usr/local/bin`.
+Download the archive for your system from the [releases page](https://github.com/paolomainardi/birdcp/releases) and put `birdcp` in a directory of your `PATH`, such as `/usr/local/bin`.
 
 Or build it with [Go](https://go.dev/dl/) 1.27 or later:
 
 ```sh
-go install github.com/paolomainardi/birddrop/cmd/birddrop@latest
+go install github.com/paolomainardi/birdcp/cmd/birdcp@latest
 ```
 
 ## Set up
@@ -43,57 +43,66 @@ go install github.com/paolomainardi/birddrop/cmd/birddrop@latest
 Do this once on **each** device:
 
 ```sh
-birddrop login             # signs in to NetBird and saves the list of your devices
-birddrop service install   # receives files in the background
+birdcp login             # signs in to NetBird and saves the list of your devices
+birdcp service install   # receives files in the background
 ```
 
 For completion of commands, device names and files, add the line for your shell to its startup file:
 
 ```sh
-eval "$(birddrop completion bash)"   # ~/.bashrc
-eval "$(birddrop completion zsh)"    # ~/.zshrc, after compinit
-birddrop completion fish | source   # ~/.config/fish/config.fish
+eval "$(birdcp completion bash)"   # ~/.bashrc
+eval "$(birdcp completion zsh)"    # ~/.zshrc, after compinit
+birdcp completion fish | source   # ~/.config/fish/config.fish
 ```
 
-`birddrop login` prints a link. Open it in any browser, also on another device.
+`birdcp login` prints a link. Open it in any browser, also on another device.
 
-When you add a new device to NetBird, run `birddrop login` again on the others. Until then they refuse its files.
+When you add a new device to NetBird, run `birdcp login` again on the others. Until then they refuse its files.
 
 ## Use
 
-| Command                               | What it does                                 |
-| ------------------------------------- | -------------------------------------------- |
-| `birddrop devices`                    | Lists your devices and which are ready       |
-| `birddrop send <device> <file>...`    | Sends one or more files                      |
-| `birddrop receive`                    | Receives files until you press Ctrl+C        |
-| `birddrop service install\|uninstall` | Starts or removes the background service      |
+It works like `scp`: first the files, then the device with a `:`.
+
+```sh
+birdcp photo.png desktop:          # one file
+birdcp *.pdf notes.txt desktop:    # many files
+birdcp -r photos desktop:          # a folder with everything in it
+birdcp photo.png desk:             # a part of the name, when only one device matches
+birdcp photo.png 100.90.1.3:       # a NetBird address
+```
+
+The other device chooses where files land, so nothing goes after the `:`. Links inside a folder are skipped. When the other device already has a `photos` folder, the new one becomes `photos (1)`.
+
+The other commands are:
+
+| Command                             | What it does                                 |
+| ----------------------------------- | -------------------------------------------- |
+| `birdcp devices`                    | Lists your devices and which are ready       |
+| `birdcp receive`                    | Receives files until you press Ctrl+C        |
+| `birdcp service install\|uninstall` | Starts or removes the background service      |
 
 `receive` and `service install` take the same options:
 
-- `-inbox <dir>` changes where files land, for example `birddrop service install -inbox ~/Desktop`.
+- `-inbox <dir>` changes where files land, for example `birdcp service install -inbox ~/Desktop`.
 - `-max-size <bytes>` refuses larger files.
 - `-no-notify` turns off desktop notifications.
-- `-port <port>` changes the port. Pass the same `-port` to `send`.
-
-A part of a device name is enough when only one device matches: `birddrop send desk notes.pdf`. The NetBird IP works too.
-
-To send a directory, make an archive of it first.
+- `-port <port>` changes the port. Pass the same `-port` when you copy to this device.
 
 ## If something goes wrong
 
-- **`none of your devices is "desktop"`**: run `birddrop login` again on this device.
-- **`the other device does not know this one`**: run `birddrop login` again on the receiving device.
-- **`birddrop is not running on the other device`**: run `birddrop service install` there.
+- **`none of your devices is "desktop"`**: run `birdcp login` again on this device.
+- **`the other device does not know this one`**: run `birdcp login` again on the receiving device.
+- **`birdcp is not running on the other device`**: run `birdcp service install` there.
 - **`the other device does not answer`**: check that it is on and that a NetBird access policy allows TCP port `44144`.
-- **`this NetBird server does not offer device sign-in`** or **`sign-in discovery`** errors: your server uses its own identity provider. Pass it with `birddrop login -issuer <url> -client-id <id>`.
+- **`this NetBird server does not offer device sign-in`** or **`sign-in discovery`** errors: your server uses its own identity provider. Pass it with `birdcp login -issuer <url> -client-id <id>`.
 
-The log of the background service is in `journalctl --user -u birddrop` on Linux and `~/Library/Logs/birddrop.log` on macOS.
+The log of the background service is in `journalctl --user -u birdcp` on Linux and `~/Library/Logs/birdcp.log` on macOS.
 
 On Linux, user services stop when you log out. To keep receiving, run `loginctl enable-linger`.
 
 ## How it stays safe
 
-`birddrop login` asks the NetBird server which devices are yours, saves their names and addresses, and discards the sign-in token. The receiver listens on the NetBird address only and compares each sender with that list and with the live NetBird status. NetBird ties each address to a device's key, so another device cannot pretend to be yours.
+`birdcp login` asks the NetBird server which devices are yours, saves their names and addresses, and discards the sign-in token. The receiver listens on the NetBird address only and compares each sender with that list and with the live NetBird status. NetBird ties each address to a device's key, so another device cannot pretend to be yours.
 
 The reasons and the limits are in [the design decision](docs/adr/0001-trust-the-users-own-devices.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
@@ -102,7 +111,7 @@ The reasons and the limits are in [the design decision](docs/adr/0001-trust-the-
 Each release records which workflow built it. Check a file with the [GitHub CLI](https://cli.github.com):
 
 ```sh
-gh attestation verify birddrop_*.tar.gz --repo paolomainardi/birddrop
+gh attestation verify birdcp_*.tar.gz --repo paolomainardi/birdcp
 ```
 
 ## Contribute
@@ -113,4 +122,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [Apache 2.0](LICENSE).
 
-birddrop is an independent project. It is not affiliated with, sponsored by or endorsed by NetBird GmbH. NetBird is a name of NetBird GmbH and is used here only to say what birddrop works with.
+birdcp is an independent project. It is not affiliated with, sponsored by or endorsed by NetBird GmbH. NetBird is a name of NetBird GmbH and is used here only to say what birdcp works with.

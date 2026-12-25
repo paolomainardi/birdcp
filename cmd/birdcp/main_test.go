@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -11,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/paolomainardi/birddrop/internal/devices"
+	"github.com/paolomainardi/birdcp/internal/devices"
 )
 
 // setup installs a fake netbird command and a device list.
@@ -83,7 +84,7 @@ func TestSendOnlyToOwnDevices(t *testing.T) {
 	setup(t)
 	for _, device := range []string{"coworker", "tablet", "laptop"} {
 		var out bytes.Buffer
-		if err := run(t.Context(), []string{"send", device, "main.go"}, &out, &out); err == nil {
+		if err := run(t.Context(), []string{"main.go", device + ":"}, &out, &out); err == nil {
 			t.Errorf("sent to %s", device)
 		}
 	}
@@ -103,7 +104,7 @@ func TestReceiveStopsCleanly(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	for _, args := range [][]string{nil, {"nope"}, {"send"}, {"service"}, {"receive", "-port", "0"}} {
+	for _, args := range [][]string{nil, {"nope"}, {"main.go"}, {"desktop:"}, {"main.go", ":"}, {"main.go", "desktop"}, {"main.go", "desktop:dir"}, {"service"}, {"receive", "-port", "0"}} {
 		var out bytes.Buffer
 		if err := run(t.Context(), args, &out, &out); !errors.Is(err, errUsage) || out.Len() == 0 {
 			t.Errorf("%v: err = %v, output %q", args, err, out.String())
@@ -121,6 +122,27 @@ func TestShortDir(t *testing.T) {
 	} {
 		if got := shortDir(dir); got != want {
 			t.Errorf("shortDir(%q) = %q, want %q", dir, got, want)
+		}
+	}
+}
+
+func TestParseMixed(t *testing.T) {
+	for _, tc := range []struct {
+		args, want string
+		recursive  bool
+	}{
+		{"-r desk dir", "desk dir", true},
+		{"desk -r dir", "desk dir", true},
+		{"desk dir -r", "desk dir", true},
+		{"desk -- -r", "desk -r", false},
+		{"-- desk -r", "desk -r", false},
+		{"desk a b", "desk a b", false},
+	} {
+		fs := newFlags("", io.Discard)
+		r := recursiveFlag(fs)
+		got, err := parseMixed(fs, strings.Fields(tc.args))
+		if err != nil || strings.Join(got, " ") != tc.want || *r != tc.recursive {
+			t.Errorf("%s: %v, r=%v, %v", tc.args, got, *r, err)
 		}
 	}
 }

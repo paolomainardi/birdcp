@@ -5,7 +5,7 @@
 #                                                Unreleased notes moved to it
 set -eu
 
-repo=https://github.com/paolomainardi/birddrop
+repo=https://github.com/paolomainardi/birdcp
 
 die() {
   echo "changelog: $*" >&2

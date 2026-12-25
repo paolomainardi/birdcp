@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/paolomainardi/birddrop/internal/devices"
+	"github.com/paolomainardi/birdcp/internal/devices"
 )
 
 //go:embed completions
@@ -25,7 +25,7 @@ func runCompletion(args []string, stdout, stderr io.Writer) error {
 		fs.Usage()
 		return errUsage
 	}
-	script, err := completions.ReadFile("completions/birddrop." + fs.Arg(0))
+	script, err := completions.ReadFile("completions/birdcp." + fs.Arg(0))
 	if err != nil {
 		return err
 	}
@@ -33,7 +33,7 @@ func runCompletion(args []string, stdout, stderr io.Writer) error {
 	return err
 }
 
-// completeFiles tells the shell script to complete file names.
+// completeFiles tells the shell script to add file names to the candidates.
 const completeFiles = ":files"
 
 // runComplete prints one candidate per line, with a description after a tab.
@@ -60,44 +60,52 @@ func loadDevices() []devices.Device {
 }
 
 func candidates(args []string, list func() []devices.Device) []string {
-	if len(args) < 2 {
+	if len(args) < 2 && (len(args) == 0 || !strings.HasPrefix(args[0], "-")) {
 		out := []string{"help\tshow the help"}
 		for _, c := range commandList {
 			out = append(out, c.name+"\t"+c.text)
 		}
-		return out
+		return append(out, completeFiles)
 	}
-	command, words, current := args[0], args[1:len(args)-1], args[len(args)-1]
+	command, words, current := args[0], args[:len(args)-1], args[len(args)-1]
 	fs := newFlags("", io.Discard)
+	isCopy := false
 	switch command {
-	case "send", "devices":
+	case "devices", "peers":
 		portFlag(fs)
 	case "receive":
 		_, _ = receiveFlags(fs)
 	case "login":
 		loginFlags(fs)
 	case "completion":
-		if len(words) == 0 {
+		if len(words) == 1 {
 			return shells
 		}
 		return nil
 	case "service":
-		if len(words) == 0 {
+		if len(words) == 1 {
 			return []string{"install\tstart receiving in the background", "uninstall\tstop and remove the service"}
 		}
-		if words[0] != "install" {
+		if words[1] != "install" {
 			return nil
 		}
 		words = words[1:]
 		_, _ = receiveFlags(fs)
-	default:
+	case "version", "help":
 		return nil
+	default:
+		isCopy = true
+		portFlag(fs)
+		recursiveFlag(fs)
+	}
+	if !isCopy {
+		words = words[1:]
 	}
 
 	positional := 0
 	for i := 0; i < len(words); i++ {
 		name, isFlag := strings.CutPrefix(words[i], "-")
-		if !isFlag || positional > 0 {
+		if !isFlag {
 			positional++
 			continue
 		}
@@ -111,23 +119,23 @@ func candidates(args []string, list func() []devices.Device) []string {
 		}
 	}
 	switch {
-	case strings.HasPrefix(current, "-") && positional == 0:
+	case strings.HasPrefix(current, "-"):
 		var out []string
 		fs.VisitAll(func(f *flag.Flag) {
 			_, help := flag.UnquoteUsage(f)
 			out = append(out, "-"+f.Name+"\t"+help)
 		})
 		return out
-	case command == "send" && positional == 0:
-		var out []string
-		for _, d := range list() {
-			out = append(out, d.Name+"\t"+d.OS)
-		}
-		return out
-	case command == "send":
-		return []string{completeFiles}
+	case !isCopy:
+		return nil
 	}
-	return nil
+	var out []string
+	if positional > 0 {
+		for _, d := range list() {
+			out = append(out, d.Name+":\t"+d.OS)
+		}
+	}
+	return append(out, completeFiles)
 }
 
 func takesValue(fs *flag.FlagSet, name string) bool {

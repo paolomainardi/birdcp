@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/paolomainardi/birddrop/internal/netbird"
+	"github.com/paolomainardi/birdcp/internal/netbird"
 )
 
 func snapshot() *Snapshot {

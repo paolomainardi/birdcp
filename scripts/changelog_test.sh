@@ -19,13 +19,13 @@ cat > "$dir/0.md" <<'MD'
 
 - First.
 
-[Unreleased]: https://github.com/paolomainardi/birddrop/commits/main
+[Unreleased]: https://github.com/paolomainardi/birdcp/commits/main
 MD
 
 sh changelog.sh release 0.1.0 2026-01-02 "$dir/0.md" > "$dir/1.md"
 grep -Fq '## [0.1.0] - 2026-01-02' "$dir/1.md" || fail "heading"
-grep -Fq '[0.1.0]: https://github.com/paolomainardi/birddrop/releases/tag/v0.1.0' "$dir/1.md" || fail "first link"
-grep -Fq '[Unreleased]: https://github.com/paolomainardi/birddrop/compare/v0.1.0...HEAD' "$dir/1.md" || fail "unreleased link"
+grep -Fq '[0.1.0]: https://github.com/paolomainardi/birdcp/releases/tag/v0.1.0' "$dir/1.md" || fail "first link"
+grep -Fq '[Unreleased]: https://github.com/paolomainardi/birdcp/compare/v0.1.0...HEAD' "$dir/1.md" || fail "unreleased link"
 
 [ "$(sh changelog.sh notes 0.1.0 "$dir/1.md")" = "### Added
 
@@ -33,7 +33,7 @@ grep -Fq '[Unreleased]: https://github.com/paolomainardi/birddrop/compare/v0.1.0
 
 awk '{ print } /^## \[Unreleased\]/ { print "\n### Fixed\n\n- Second." }' "$dir/1.md" > "$dir/2.md"
 sh changelog.sh release 0.1.1 2026-01-03 "$dir/2.md" > "$dir/3.md"
-grep -Fq '[0.1.1]: https://github.com/paolomainardi/birddrop/compare/v0.1.0...v0.1.1' "$dir/3.md" || fail "compare link"
+grep -Fq '[0.1.1]: https://github.com/paolomainardi/birdcp/compare/v0.1.0...v0.1.1' "$dir/3.md" || fail "compare link"
 [ "$(sh changelog.sh notes 0.1.1 "$dir/3.md")" = "### Fixed
 
 - Second." ] || fail "second notes"

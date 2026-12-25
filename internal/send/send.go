@@ -18,8 +18,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/paolomainardi/birddrop/internal/receive"
+	"github.com/paolomainardi/birdcp/internal/receive"
 )
+
+// ErrIsDir means File was given a directory.
+var ErrIsDir = errors.New("is a directory: add -r to send it")
 
 // Client sends files to one receiver.
 type Client struct {
@@ -56,13 +59,14 @@ type Sent struct {
 
 // File sends one file.
 func (c *Client) File(ctx context.Context, path string, progress Progress) (Sent, error) {
+	return c.put(ctx, path, filepath.Base(path), progress)
+}
+
+// put sends the file at path under the name target, with "/" separators.
+func (c *Client) put(ctx context.Context, path, target string, progress Progress) (Sent, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		// The caller names the file, so keep only the reason.
-		if pe, ok := errors.AsType[*os.PathError](err); ok {
-			return Sent{}, pe.Err
-		}
-		return Sent{}, err
+		return Sent{}, reason(err)
 	}
 	defer f.Close()
 	info, err := f.Stat()
@@ -70,7 +74,7 @@ func (c *Client) File(ctx context.Context, path string, progress Progress) (Sent
 		return Sent{}, err
 	}
 	if info.IsDir() {
-		return Sent{}, errors.New("is a directory: make an archive of it first")
+		return Sent{}, ErrIsDir
 	}
 	if !info.Mode().IsRegular() {
 		return Sent{}, errors.New("is not a regular file")
@@ -92,44 +96,71 @@ func (c *Client) File(ctx context.Context, path string, progress Progress) (Sent
 	if size > 0 {
 		body = &meter{r: io.LimitReader(f, size), stage: "Sending", total: size, progress: progress, ctx: ctx}
 	}
-	target := c.base + "/v1/files/" + url.PathEscape(filepath.Base(path))
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, target, body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.base+"/v1/files/"+escape(target), body)
 	if err != nil {
 		return Sent{}, err
 	}
 	req.ContentLength = size
 	req.Header.Set("Content-Digest", receive.FormatDigest(h.Sum(nil)))
-	// Wait for the receiver's answer before sending the content, so a refused
-	// file is never transmitted.
-	req.Header.Set("Expect", "100-continue")
+	if size > 1<<20 {
+		// Wait for the receiver's answer before sending the content, so a large
+		// file that is refused is never transmitted.
+		req.Header.Set("Expect", "100-continue")
+	}
+	reply, err := c.do(req)
+	if err != nil {
+		return Sent{}, err
+	}
+	return Sent{Name: reply.Name, Dir: reply.Dir, Size: size}, nil
+}
 
+func (c *Client) mkdir(ctx context.Context, target string) (receive.Reply, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/v1/dirs/"+escape(target), http.NoBody)
+	if err != nil {
+		return receive.Reply{}, err
+	}
+	return c.do(req)
+}
+
+// escape keeps the "/" between names and escapes everything else.
+func escape(target string) string {
+	parts := strings.Split(target, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	return strings.Join(parts, "/")
+}
+
+func (c *Client) do(req *http.Request) (receive.Reply, error) {
+	var reply receive.Reply
 	resp, err := c.http.Do(req)
 	if err != nil {
 		if errors.Is(err, syscall.ECONNREFUSED) {
-			return Sent{}, errors.New("birddrop is not running on the other device: run `birddrop service install` there")
+			return reply, errors.New("birdcp is not running on the other device: run `birdcp service install` there")
 		}
 		if oe, ok := errors.AsType[*net.OpError](err); ok && oe.Op == "dial" && oe.Timeout() {
-			return Sent{}, errors.New("the other device does not answer: check that it is on, and that a NetBird access policy allows the birddrop port")
+			return reply, errors.New("the other device does not answer: check that it is on, and that a NetBird access policy allows the birdcp port")
 		}
-		return Sent{}, err
+		return reply, err
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if err != nil {
-		return Sent{}, err
+		return reply, err
 	}
 	switch resp.StatusCode {
 	case http.StatusCreated:
 	case http.StatusForbidden:
-		return Sent{}, errors.New("the other device does not know this one: run `birddrop login` there")
+		return reply, errors.New("the other device does not know this one: run `birdcp login` there")
+	case http.StatusNotFound:
+		return reply, errors.New("the other device has an older birdcp: update it there")
 	default:
-		return Sent{}, fmt.Errorf("the other device answered %q", strings.TrimSpace(string(data)))
+		return reply, fmt.Errorf("the other device answered %q", strings.TrimSpace(string(data)))
 	}
-	var reply receive.Reply
 	if err := json.Unmarshal(data, &reply); err != nil {
-		return Sent{}, fmt.Errorf("unexpected answer from the other device: %w", err)
+		return reply, fmt.Errorf("unexpected answer from the other device: %w", err)
 	}
-	return Sent{Name: reply.Name, Dir: reply.Dir, Size: size}, nil
+	return reply, nil
 }
 
 // meter reports what is read through it, and stops when ctx is done.

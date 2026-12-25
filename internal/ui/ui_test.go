@@ -11,19 +11,19 @@ import (
 func TestPipedOutputIsPlain(t *testing.T) {
 	var out bytes.Buffer
 	u := New(&out)
-	u.OK("run `birddrop login`")
+	u.OK("run `birdcp login`")
 	b := u.Bar("a.bin")
 	b.Update("Sending", 1, 2)
 	b.Clear()
 	u.Spin("Waiting")()
-	if got, want := out.String(), "✓ run `birddrop login`\nWaiting\n"; got != want {
+	if got, want := out.String(), "✓ run `birdcp login`\nWaiting\n"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 
 func TestTextHighlightsCommands(t *testing.T) {
 	u := &UI{color: true}
-	if got, want := u.Text("run `birddrop login` there"), "run \x1b[36mbirddrop login\x1b[0m there"; got != want {
+	if got, want := u.Text("run `birdcp login` there"), "run \x1b[36mbirdcp login\x1b[0m there"; got != want {
 		t.Fatalf("got %q", got)
 	}
 }

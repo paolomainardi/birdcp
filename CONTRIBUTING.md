@@ -3,7 +3,7 @@
 You need [Go](https://go.dev/dl/) and [just](https://just.systems). Run `just` to list the recipes.
 
 ```sh
-just build   # builds ./birddrop
+just build   # builds ./birdcp
 just check   # tests, linters and the other checks
 just fmt     # formats the code
 ```
@@ -14,7 +14,7 @@ Open an issue before a large change. For each pull request:
 - Add a line under `[Unreleased]` in `CHANGELOG.md` when users can notice the change.
 - Record a lasting technical decision as a new file in `docs/adr/`.
 
-birddrop uses the Go standard library only. A new dependency needs a good reason.
+birdcp uses the Go standard library only. A new dependency needs a good reason.
 
 ## Release
 
