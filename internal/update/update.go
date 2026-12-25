@@ -5,10 +5,8 @@ package update
 import (
 	"context"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -20,20 +18,19 @@ import (
 )
 
 const (
-	latestURL = "https://api.github.com/repos/paolomainardi/birdcp/releases/latest"
-	// DownloadPage is for a birdcp that no package manager looks after.
-	DownloadPage = "https://github.com/paolomainardi/birdcp/releases/latest"
+	latestURL    = "https://api.github.com/repos/paolomainardi/birdcp/releases/latest"
+	downloadPage = "https://github.com/paolomainardi/birdcp/releases/latest"
 
 	checkEvery = 24 * time.Hour
 	retryEvery = time.Hour
-	// packageDelay gives package repositories time to pick up a release.
-	packageDelay = 24 * time.Hour
+	// announceAfter gives package repositories time to pick up a release.
+	announceAfter = 24 * time.Hour
 )
 
-// Release is a published version, without the "v".
-type Release struct {
-	Version   string    `json:"version"`
-	Published time.Time `json:"published"`
+// release is the part of GitHub's answer that is kept.
+type release struct {
+	Tag       string    `json:"tag_name"`
+	Published time.Time `json:"published_at"`
 }
 
 // DefaultPath is where the last answer is kept.
@@ -66,45 +63,33 @@ func Watch(ctx context.Context, path, current string) {
 	}
 }
 
-// Forget removes the last answer, so no command mentions it.
-func Forget(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
-func fetch(ctx context.Context, url, current string) (Release, error) {
+func fetch(ctx context.Context, url, current string) (release, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
-		return Release{}, err
+		return release{}, err
 	}
 	req.Header.Set("User-Agent", "birdcp/"+current)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return Release{}, err
+		return release{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return Release{}, fmt.Errorf("GitHub answered %s", resp.Status)
+		return release{}, fmt.Errorf("GitHub answered %s", resp.Status)
 	}
-	var answer struct {
-		Tag       string    `json:"tag_name"`
-		Published time.Time `json:"published_at"`
+	var r release
+	if err := json.UnmarshalRead(io.LimitReader(resp.Body, 1<<20), &r); err != nil {
+		return release{}, err
 	}
-	if err := json.UnmarshalRead(io.LimitReader(resp.Body, 1<<20), &answer); err != nil {
-		return Release{}, err
-	}
-	r := Release{Version: strings.TrimPrefix(answer.Tag, "v"), Published: answer.Published}
-	if _, ok := parse(r.Version); !ok {
-		return Release{}, fmt.Errorf("unexpected release %q", answer.Tag)
+	if _, ok := parse(r.Tag); !ok {
+		return release{}, fmt.Errorf("unexpected release %q", r.Tag)
 	}
 	return r, nil
 }
 
-func save(path string, r Release) error {
+func save(path string, r release) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -112,53 +97,44 @@ func save(path string, r Release) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".release-*.json")
+	return os.WriteFile(path, data, 0o600)
+}
+
+// Available returns the version in path when it is newer than current.
+func Available(path, current string) (string, bool) {
+	var r release
+	data, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(data, &r) != nil {
+		return "", false
+	}
+	return strings.TrimPrefix(r.Tag, "v"), newer(r.Tag, current) && time.Since(r.Published) >= announceAfter
+}
+
+// HowTo says how to upgrade the birdcp that is running. fromGo means that
+// `go install` built it.
+func HowTo(ctx context.Context, fromGo bool) string {
+	exe, err := os.Executable()
 	if err != nil {
-		return err
+		return "see " + downloadPage
 	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(data)
-	if err = errors.Join(err, tmp.Close()); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return howTo(ctx, exe, fromGo)
 }
 
-// Installer is what looks after this copy of birdcp.
-type Installer struct {
-	// Command upgrades it. It is empty when the user downloaded birdcp.
-	Command string
-	delay   time.Duration
-}
-
-// FindInstaller looks at the running file, not at the system: on Linux birdcp
-// can come from Homebrew, pacman, Go or a download.
-func FindInstaller(ctx context.Context, exe string, fromGo bool) Installer {
+// howTo looks at the file, not at the system: on Linux birdcp can come from
+// Homebrew, pacman, Go or a download.
+func howTo(ctx context.Context, exe string, fromGo bool) string {
 	if target, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = target
 	}
-	if strings.Contains(exe, "/Cellar/birdcp/") {
-		return Installer{"brew upgrade birdcp", packageDelay}
+	switch {
+	case strings.Contains(exe, "/Cellar/birdcp/"):
+		return "run `brew upgrade birdcp`"
+	case fromGo:
+		return "run `go install github.com/paolomainardi/birdcp/cmd/birdcp@latest`"
+	case exec.CommandContext(ctx, "pacman", "-Qqo", exe).Run() == nil:
+		return "run `sudo pacman -Syu`"
 	}
-	if fromGo {
-		return Installer{"go install github.com/paolomainardi/birdcp/cmd/birdcp@latest", 0}
-	}
-	if exec.CommandContext(ctx, "pacman", "-Qqo", exe).Run() == nil {
-		return Installer{"sudo pacman -Syu", packageDelay}
-	}
-	return Installer{}
-}
-
-// Available returns the release in path when it is newer than current. The
-// installer is only looked up in that case.
-func Available(path, current string, installer func() Installer) (Release, Installer, bool) {
-	var r Release
-	data, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(data, &r) != nil || !newer(r.Version, current) {
-		return Release{}, Installer{}, false
-	}
-	in := installer()
-	return r, in, time.Since(r.Published) >= in.delay
+	return "see " + downloadPage
 }
 
 func newer(version, than string) bool {

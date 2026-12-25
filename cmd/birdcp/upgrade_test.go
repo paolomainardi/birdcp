@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -10,7 +11,7 @@ import (
 	"time"
 )
 
-func TestUpgraded(t *testing.T) {
+func TestUntilUpgraded(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "birdcp")
 	put := func(content string) {
 		t.Helper()
@@ -24,26 +25,25 @@ func TestUpgraded(t *testing.T) {
 	}
 	synctest.Test(t, func(t *testing.T) {
 		put("old")
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		var idle, done atomic.Bool
-		go func() { done.Store(upgraded(ctx, path, time.Second, idle.Load)) }()
-		after := func(d time.Duration, want bool, when string) {
+		var idle atomic.Bool
+		ctx, stop := untilUpgraded(t.Context(), path, idle.Load)
+		defer stop()
+		after := func(checks time.Duration, want error, when string) {
 			t.Helper()
-			time.Sleep(d)
+			time.Sleep(checks * upgradeEvery)
 			synctest.Wait()
-			if done.Load() != want {
-				t.Fatalf("%s: upgraded = %v", when, done.Load())
+			if got := context.Cause(ctx); !errors.Is(got, want) {
+				t.Fatalf("%s: %v", when, got)
 			}
 		}
-		after(3500*time.Millisecond, false, "nothing changed")
+		after(3, nil, "nothing changed")
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
 		}
-		after(3*time.Second, false, "the file is away")
+		after(3, nil, "the file is away")
 		put("new version")
-		after(5*time.Second, false, "a file is being received")
+		after(5, nil, "a file is being received")
 		idle.Store(true)
-		after(time.Second, true, "idle again")
+		after(1, errUpgraded, "idle again")
 	})
 }

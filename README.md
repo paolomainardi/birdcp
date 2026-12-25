@@ -169,7 +169,7 @@ birdcp 0.1.4 is available (you have 0.1.3)
 ```
 
 - **You decide when.** birdcp never updates itself. After you upgrade, the background service switches to the new version by itself, once nothing is being received.
-- **Copies never wait for it.** The background service asks GitHub once a day.
+- **Copies never wait for it.** The background service asks GitHub once a day, and you see a release one day after it is out, when Homebrew and Arch have it too.
 - **Only for people.** Scripts and AI agents do not see the message.
 - **To turn it off**, run `birdcp service install -no-update-check`.
 

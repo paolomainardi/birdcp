@@ -40,7 +40,7 @@ func TestFetch(t *testing.T) {
 	}))
 	defer srv.Close()
 	r, err := fetch(t.Context(), srv.URL, "0.1.2")
-	if err != nil || r.Version != "0.1.3" || r.Published.IsZero() {
+	if err != nil || r.Tag != "v0.1.3" || r.Published.IsZero() {
 		t.Fatalf("release = %+v, %v", r, err)
 	}
 	// What is shown on the terminal can only be a version.
@@ -52,39 +52,29 @@ func TestFetch(t *testing.T) {
 
 func TestAvailable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cache", "release.json")
-	brew := Installer{"brew upgrade birdcp", packageDelay}
+	if _, ok := Available(path, "0.1.2"); ok {
+		t.Error("announced without an answer")
+	}
 	for _, tc := range []struct {
-		name      string
-		age       time.Duration
-		installer Installer
-		current   string
-		want      bool
+		name    string
+		age     time.Duration
+		current string
+		want    bool
 	}{
-		{"downloaded, just published", time.Minute, Installer{}, "0.1.2", true},
-		{"package, just published", time.Minute, brew, "0.1.2", false},
-		{"package, two days old", 48 * time.Hour, brew, "0.1.2", true},
-		{"same version", 48 * time.Hour, Installer{}, "0.1.3", false},
+		{"just published", time.Minute, "0.1.2", false},
+		{"two days old", 48 * time.Hour, "0.1.2", true},
+		{"same version", 48 * time.Hour, "0.1.3", false},
 	} {
-		if err := save(path, Release{Version: "0.1.3", Published: time.Now().Add(-tc.age)}); err != nil {
+		if err := save(path, release{Tag: "v0.1.3", Published: time.Now().Add(-tc.age)}); err != nil {
 			t.Fatal(err)
 		}
-		_, in, ok := Available(path, tc.current, func() Installer { return tc.installer })
-		if ok != tc.want || (ok && in != tc.installer) {
-			t.Errorf("%s: %+v, %v", tc.name, in, ok)
+		if got, ok := Available(path, tc.current); ok != tc.want || got != "0.1.3" {
+			t.Errorf("%s: %q, %v", tc.name, got, ok)
 		}
-	}
-	if err := Forget(path); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, ok := Available(path, "0.1.2", func() Installer { return Installer{} }); ok {
-		t.Error("a forgotten release is still announced")
-	}
-	if err := Forget(path); err != nil {
-		t.Errorf("forgetting twice: %v", err)
 	}
 }
 
-func TestFindInstaller(t *testing.T) {
+func TestHowTo(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -112,18 +102,18 @@ func TestFindInstaller(t *testing.T) {
 		fromGo bool
 		want   string
 	}{
-		{link, false, "brew upgrade birdcp"},
-		{owned, false, "sudo pacman -Syu"},
-		{downloaded, false, ""},
-		{downloaded, true, "go install github.com/paolomainardi/birdcp/cmd/birdcp@latest"},
+		{link, false, "run `brew upgrade birdcp`"},
+		{owned, false, "run `sudo pacman -Syu`"},
+		{downloaded, false, "see " + downloadPage},
+		{downloaded, true, "run `go install github.com/paolomainardi/birdcp/cmd/birdcp@latest`"},
 	} {
-		if got := FindInstaller(t.Context(), tc.exe, tc.fromGo).Command; got != tc.want {
+		if got := howTo(t.Context(), tc.exe, tc.fromGo); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.exe, got, tc.want)
 		}
 	}
 	// Without pacman, as on Debian or macOS.
 	t.Setenv("PATH", dir)
-	if got := FindInstaller(t.Context(), owned, false); got != (Installer{}) {
-		t.Errorf("without pacman: %+v", got)
+	if got := howTo(t.Context(), owned, false); got != "see "+downloadPage {
+		t.Errorf("without pacman: %q", got)
 	}
 }

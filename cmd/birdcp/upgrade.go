@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
+	"syscall"
 	"time"
 
 	"github.com/paolomainardi/birdcp/internal/ui"
@@ -21,52 +23,61 @@ func announceUpdate(ctx context.Context, stdout, stderr io.Writer) {
 	if err != nil {
 		return
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return
-	}
-	release, installer, ok := update.Available(path, buildVersion(), func() update.Installer {
-		return update.FindInstaller(ctx, exe, version == "")
-	})
+	release, ok := update.Available(path, buildVersion())
 	if !ok {
 		return
 	}
 	u.Line()
-	u.Line("birdcp ", u.Bold(release.Version), " is available ", u.Dim("(you have "+buildVersion()+")"))
-	if installer.Command == "" {
-		u.Hint("see " + update.DownloadPage)
-		return
-	}
-	u.Hint("run `" + installer.Command + "`")
+	u.Line("birdcp ", u.Bold(release), " is available ", u.Dim("(you have "+buildVersion()+")"))
+	u.Hint(update.HowTo(ctx, version == ""))
 }
 
-// upgraded waits until another birdcp takes the place of the one at path, and
-// nothing is being received. It returns false when ctx is done.
-func upgraded(ctx context.Context, path string, every time.Duration, idle func() bool) bool {
-	started, err := os.Stat(path)
-	if err != nil {
-		return false
-	}
-	var seen os.FileInfo
-	for {
-		select {
-		case <-ctx.Done():
-			return false
-		case <-time.After(every):
+// errUpgraded is why the receiver stops when a new birdcp is installed.
+var errUpgraded = errors.New("upgraded")
+
+// upgradeEvery is how often the receiver looks for a new birdcp file, and how
+// long nothing must have been received before it switches.
+const upgradeEvery = time.Minute
+
+// untilUpgraded returns a context that ends with errUpgraded when another
+// birdcp takes the place of the one at path and idle is true.
+func untilUpgraded(ctx context.Context, path string, idle func() bool) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	go func() {
+		started, err := os.Stat(path)
+		if err != nil {
+			return
 		}
-		now, err := os.Stat(path)
-		if err != nil || sameFile(started, now) {
-			seen = nil // not there yet, or put back
-			continue
+		var seen os.FileInfo
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(upgradeEvery):
+			}
+			now, err := os.Stat(path)
+			if err != nil || sameFile(started, now) {
+				seen = nil // not there yet, or put back
+				continue
+			}
+			// Twice the same: the new file is complete.
+			if seen != nil && sameFile(seen, now) && idle() {
+				cancel(errUpgraded)
+				return
+			}
+			seen = now
 		}
-		// Twice the same: the new file is complete.
-		if seen != nil && sameFile(seen, now) && idle() {
-			return true
-		}
-		seen = now
-	}
+	}()
+	return ctx, func() { cancel(nil) }
 }
 
 func sameFile(a, b os.FileInfo) bool {
 	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+}
+
+// restart replaces this process with the birdcp at path. The process stays the
+// same for systemd and launchd, so it works with any service definition.
+func restart(path string) error {
+	//nolint:gosec // the same path and arguments this process was started with
+	return syscall.Exec(path, append([]string{path}, os.Args[1:]...), os.Environ())
 }

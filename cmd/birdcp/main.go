@@ -11,14 +11,12 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -591,7 +589,7 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	if path, err := update.DefaultPath(); err == nil {
 		if *opts.noUpdate {
-			_ = update.Forget(path)
+			_ = os.Remove(path) // so no command mentions it
 		} else {
 			go update.Watch(ctx, path, buildVersion())
 		}
@@ -600,23 +598,16 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	serving, stop := context.WithCancel(ctx)
+	serving, stop := untilUpgraded(ctx, exe, func() bool { return srv.Idle(upgradeEvery) })
 	defer stop()
-	var replaced atomic.Bool
-	go func() {
-		if upgraded(serving, exe, retryEvery, func() bool { return srv.Idle(retryEvery) }) {
-			replaced.Store(true)
-			stop()
-		}
-	}()
-	if err := serve(serving, srv, *opts.port, *opts.inbox, log); err != nil || !replaced.Load() || ctx.Err() != nil {
+	if err := serve(serving, srv, *opts.port, *opts.inbox, log); err != nil {
 		return err
 	}
+	if !errors.Is(context.Cause(serving), errUpgraded) || ctx.Err() != nil {
+		return nil
+	}
 	log.Info("birdcp was upgraded, starting the new version")
-	// The new version takes over this process, so systemd and launchd do not
-	// see it end.
-	//nolint:gosec // the same path and arguments this process was started with
-	return syscall.Exec(exe, append([]string{exe}, os.Args[1:]...), os.Environ())
+	return restart(exe)
 }
 
 // shortDir writes the home directory as "~".
@@ -782,8 +773,8 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) er
 			return err
 		}
 		// The service gets the PATH of this command.
-		if _, err := exec.LookPath("netbird"); err != nil {
-			return netbird.ErrNotInstalled
+		if err := netbird.Installed(); err != nil {
+			return err
 		}
 		path, err := service.Install(ctx, []string{
 			"receive",
