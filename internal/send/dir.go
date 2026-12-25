@@ -102,8 +102,8 @@ func DirName(dir string) string {
 	if name != "." && name != ".." {
 		return name
 	}
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		if abs, err := filepath.Abs(real); err == nil {
+	if target, err := filepath.EvalSymlinks(dir); err == nil {
+		if abs, err := filepath.Abs(target); err == nil {
 			return filepath.Base(abs)
 		}
 	}
