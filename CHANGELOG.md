@@ -13,6 +13,6 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 - `birdcp receive` receives files from your own devices.
 - `birdcp service` runs the receiver in the background on Linux and macOS.
 - `birdcp completion` prints the completion script for bash, fish and zsh.
-- A skill in `skills/birdcp` teaches AI coding agents to use birdcp.
+- `birdcp skill` prints a skill that teaches AI coding agents to use birdcp.
 
 [Unreleased]: https://github.com/paolomainardi/birdcp/commits/main

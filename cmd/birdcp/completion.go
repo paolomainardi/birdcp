@@ -91,7 +91,7 @@ func candidates(args []string, list func() []devices.Device) []string {
 		}
 		words = words[1:]
 		_, _ = receiveFlags(fs)
-	case "version", "help":
+	case "version", "help", "skill":
 		return nil
 	default:
 		isCopy = true

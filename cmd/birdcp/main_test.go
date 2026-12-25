@@ -171,3 +171,13 @@ func TestAbsPathKeepsTheMeaning(t *testing.T) {
 		}
 	}
 }
+
+func TestSkill(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if err := run(t.Context(), []string{"skill"}, &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out.String(), "---\nname: birdcp\n") || errOut.Len() != 0 {
+		t.Fatalf("got %.40q, %q", out.String(), errOut.String())
+	}
+}

@@ -112,13 +112,18 @@ The other commands are:
 
 ## Use it from an AI agent
 
-The repository has a [skill](skills/birdcp/SKILL.md) that teaches coding agents to use birdcp, so you can ask for "send this report to my desktop". Add it with [skills](https://github.com/vercel-labs/skills):
+birdcp has a [skill](skills/birdcp/SKILL.md) that teaches coding agents to use it, so you can ask for "send this report to my desktop". `birdcp skill` prints the one that matches your version. For example, to add it to Claude Code:
+
+```sh
+mkdir -p ~/.claude/skills/birdcp
+birdcp skill > ~/.claude/skills/birdcp/SKILL.md
+```
+
+For other agents, use their skills directory, or let [skills](https://github.com/vercel-labs/skills) find it:
 
 ```sh
 npx skills add paolomainardi/birdcp
 ```
-
-Or copy `skills/birdcp` into the skills directory of your agent, such as `~/.claude/skills`.
 
 ## If something goes wrong
 
