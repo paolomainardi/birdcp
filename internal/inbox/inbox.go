@@ -75,7 +75,8 @@ func Open(dir string) (*Inbox, error) {
 // to another receiver that is still writing it.
 func abandoned(e fs.DirEntry) bool {
 	id, ok := strings.CutPrefix(e.Name(), partialPrefix)
-	if !ok || len(id) != len(rand.Text()) || !e.Type().IsRegular() {
+	notInID := func(r rune) bool { return !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", r) }
+	if !ok || len(id) != len(rand.Text()) || strings.ContainsFunc(id, notInID) || !e.Type().IsRegular() {
 		return false
 	}
 	info, err := e.Info()

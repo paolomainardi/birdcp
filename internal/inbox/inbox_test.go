@@ -92,10 +92,11 @@ func TestOpenRemovesOnlyAbandonedTransfers(t *testing.T) {
 	id := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 	old := time.Now().Add(-2 * time.Hour)
 	for name, at := range map[string]time.Time{
-		partialPrefix + id:           old,
-		partialPrefix + id[1:] + "2": time.Now(), // still being written
-		partialPrefix + "backup":     old,        // not ours
-		"notes" + partialPrefix + id: old,
+		partialPrefix + id:                           old,
+		partialPrefix + id[1:] + "2":                 time.Now(), // still being written
+		partialPrefix + "backup":                     old,        // not ours
+		partialPrefix + "my-very-important-backup-1": old,
+		"notes" + partialPrefix + id:                 old,
 	} {
 		p := filepath.Join(dir, name)
 		if err := os.WriteFile(p, nil, 0o600); err != nil {
@@ -110,7 +111,7 @@ func TestOpenRemovesOnlyAbandonedTransfers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer in.Close()
-	if entries, _ := os.ReadDir(dir); len(entries) != 3 {
+	if entries, _ := os.ReadDir(dir); len(entries) != 4 {
 		t.Fatalf("left: %v", entries)
 	}
 	if _, err := os.Stat(filepath.Join(dir, partialPrefix+id)); err == nil {

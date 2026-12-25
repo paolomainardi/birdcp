@@ -154,7 +154,9 @@ func escape(target string) string {
 
 func (c *Client) do(req *http.Request) (receive.Reply, error) {
 	var reply receive.Reply
-	resp, err := c.http.Do(req)
+	ctx, cancel := context.WithCancel(req.Context())
+	defer cancel()
+	resp, err := c.http.Do(req.WithContext(ctx))
 	if err != nil {
 		if errors.Is(err, syscall.ECONNREFUSED) {
 			return reply, errors.New("birdcp is not running on the other device: run `birdcp service install` there")
@@ -165,6 +167,8 @@ func (c *Client) do(req *http.Request) (receive.Reply, error) {
 		return reply, err
 	}
 	defer resp.Body.Close()
+	// The answer is short: do not wait for a receiver that stops halfway.
+	defer time.AfterFunc(30*time.Second, cancel).Stop()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if err != nil {
 		return reply, err

@@ -481,10 +481,7 @@ func shownName(path string) string {
 	if err != nil || !info.IsDir() {
 		return filepath.Base(path)
 	}
-	if abs, err := filepath.Abs(path); err == nil {
-		path = abs
-	}
-	return filepath.Base(path) + "/"
+	return send.DirName(path) + "/"
 }
 
 type receiveOptions struct {

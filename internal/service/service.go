@@ -95,18 +95,28 @@ func Uninstall(ctx context.Context) error {
 // launchd refuses to load a job again while the old one is ending.
 func unload(ctx context.Context) error {
 	job := domain() + "/" + label
-	loaded := func() bool { return run(ctx, "launchctl", "print", job) == nil }
-	if !loaded() {
-		return nil
+	if on, err := loaded(ctx, job); err != nil || !on {
+		return err
 	}
-	err := run(ctx, "launchctl", "bootout", job)
+	bootout := run(ctx, "launchctl", "bootout", job)
 	for range 50 {
-		if !loaded() {
-			return nil
+		if on, err := loaded(ctx, job); err != nil || !on {
+			return err
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	return errors.Join(errors.New("the running service did not stop"), err)
+	return errors.Join(errors.New("the running service did not stop"), bootout)
+}
+
+// loaded asks launchd for a job. Only its "not found" answer means that the
+// job is not there; any other failure is an error.
+func loaded(ctx context.Context, job string) (bool, error) {
+	const notFound = 113
+	err := run(ctx, "launchctl", "print", job)
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == notFound {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func definitionPath(goos string) (string, error) {

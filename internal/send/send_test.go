@@ -173,3 +173,31 @@ func TestNamedPipeIsRefused(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestDirPathThroughALinkAndUp(t *testing.T) {
+	c, inboxDir := receiver(t, true, 0)
+	base := t.TempDir()
+	for name, body := range map[string]string{"wrong/photos/a": "wrong", "right/photos/a": "right", "right/sub/b": ""} {
+		p := filepath.Join(base, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(base, "right", "sub"), filepath.Join(base, "wrong", "link")); err != nil {
+		t.Fatal(err)
+	}
+	// The system reads this as right/photos, not as wrong/photos.
+	if _, err := c.Dir(t.Context(), base+"/wrong/link/../photos", nil, func(name string, err error) { t.Errorf("%s: %v", name, err) }); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(inboxDir, "photos", "a")); string(got) != "right" {
+		t.Fatalf("sent the wrong folder: %q", got)
+	}
+	t.Chdir(filepath.Join(base, "right", "photos"))
+	if got := DirName("."); got != "photos" {
+		t.Fatalf("DirName(.) = %q", got)
+	}
+}

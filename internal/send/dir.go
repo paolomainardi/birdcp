@@ -23,13 +23,9 @@ type Problem func(name string, err error)
 // and does not stop the others.
 func (c *Client) Dir(ctx context.Context, dir string, progress Progress, problem Problem) (SentDir, error) {
 	var sent SentDir
-	// "." and ".." have no name of their own.
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return sent, err
-	}
-	// WalkDir does not enter a link, so walk the folder it points to.
-	root, err := filepath.EvalSymlinks(abs)
+	// WalkDir does not enter a link, so walk the folder it points to. The path
+	// is resolved as it is: cleaning "link/../x" first would change its meaning.
+	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return sent, reason(err)
 	}
@@ -68,7 +64,7 @@ func (c *Client) Dir(ctx context.Context, dir string, progress Progress, problem
 		return sent, reason(err)
 	}
 
-	reply, err := c.mkdir(ctx, filepath.Base(abs))
+	reply, err := c.mkdir(ctx, DirName(dir))
 	if err != nil {
 		return sent, err
 	}
@@ -97,6 +93,21 @@ func (c *Client) Dir(ctx context.Context, dir string, progress Progress, problem
 		}
 	}
 	return sent, nil
+}
+
+// DirName is the name a folder gets on the other device. A path such as "."
+// has no name of its own, so it takes the name of the folder it leads to.
+func DirName(dir string) string {
+	name := filepath.Base(dir)
+	if name != "." && name != ".." {
+		return name
+	}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		if abs, err := filepath.Abs(real); err == nil {
+			return filepath.Base(abs)
+		}
+	}
+	return name
 }
 
 // reason drops the path from an error: the caller already shows it.
