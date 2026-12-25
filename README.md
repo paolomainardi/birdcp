@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.svg" width="112" alt="birdcp logo: a drop-shaped bird landing in a tray"></p>
+<p align="center"><img src="assets/logo.svg" width="112" alt="birdcp logo: a bird followed by a colon"></p>
 
 <h1 align="center">birdcp</h1>
 
@@ -51,9 +51,15 @@ It also comes with a [skill for AI agents](#use-it-from-an-ai-agent), so you can
 
 ## Install
 
-Download the archive for your system from the [releases page](https://github.com/paolomainardi/birdcp/releases) and put `birdcp` in a directory of your `PATH`, such as `/usr/local/bin`.
+With [Homebrew](https://brew.sh), on macOS and Linux:
 
-Or build it with [Go](https://go.dev/dl/) 1.27 or later:
+```sh
+brew install paolomainardi/tap/birdcp
+```
+
+After `brew upgrade`, run `birdcp service install` again to restart the background service with the new version.
+
+Without Homebrew, download the archive for your system from the [releases page](https://github.com/paolomainardi/birdcp/releases) and put `birdcp` in a directory of your `PATH`, such as `/usr/local/bin`. Or build it with [Go](https://go.dev/dl/) 1.27 or later:
 
 ```sh
 go install github.com/paolomainardi/birdcp/cmd/birdcp@latest
@@ -68,7 +74,7 @@ birdcp login             # signs in to NetBird and saves the list of your device
 birdcp service install   # receives files in the background
 ```
 
-For completion of commands, device names and files, add the line for your shell to its startup file:
+Homebrew sets up Tab completion for you. Otherwise, add the line for your shell to its startup file:
 
 ```sh
 eval "$(birdcp completion bash)"   # ~/.bashrc

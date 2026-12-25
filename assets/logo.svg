@@ -1,12 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="t">
-  <title id="t">A drop-shaped bird landing in a tray</title>
+  <title id="t">birdcp</title>
   <rect width="128" height="128" rx="30" fill="#12343b"/>
-  <!-- Beak, then a body shaped like a drop: the tip is the tail -->
-  <path d="M90 43l19 9.500a2 2 0 0 1 0 3.500l-19 8z" fill="#fcd34d"/>
-  <path d="M17 35C36 38 48 25 70 25a26 26 0 1 1-22 39.860C42 55 28 51 17 35z" fill="#5eead4"/>
-  <!-- Wing -->
-  <path d="M42 47c9 3 14-2 23-2a11.500 11.500 0 1 1-10 17.200C52 57 45 55 42 47z" fill="#14b8a6"/>
-  <circle cx="81" cy="43" r="4.200" fill="#12343b"/>
-  <!-- Tray -->
-  <path d="M24 78v13a15 15 0 0 0 15 15h50a15 15 0 0 0 15-15V78" fill="none" stroke="#f0fdfa" stroke-width="9" stroke-linecap="round"/>
-</svg>
+  <g transform="translate(9 37) scale(1.06)"><path d="M66 19l17 8.500a1.800 1.800 0 0 1 0 3.200L66 38z" fill="#fcd34d"/>
+  <path d="M0 14C16 17 28 4 47 4a23 23 0 1 1-19 36C22 32 8 28 0 14z" fill="#5eead4" />
+  <path d="M20 23c9 3 13-2 21-2a10 10 0 1 1-8.500 15C30 32 23 30 20 23z" fill="#14b8a6"/>
+  <circle cx="57" cy="20" r="3.800" fill="#12343b"/>
+  </g><circle cx="110" cy="47" r="7" fill="#f0fdfa"/>
+  <circle cx="110" cy="80" r="7" fill="#f0fdfa"/>
+  </svg>

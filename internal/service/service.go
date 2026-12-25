@@ -26,7 +26,7 @@ const (
 // Install writes the service definition and starts it. args are the
 // arguments of the birdcp command the service runs.
 func Install(ctx context.Context, args []string) (string, error) {
-	exe, err := os.Executable()
+	exe, err := executable(os.Args[0])
 	if err != nil {
 		return "", err
 	}
@@ -65,6 +65,29 @@ func Install(ctx context.Context, args []string) (string, error) {
 		return path, err
 	}
 	return path, run(ctx, "systemctl", "--user", "restart", unitName)
+}
+
+// executable is the path the user runs birdcp with. Package managers keep that
+// one across upgrades, while the file it links to moves to another directory.
+func executable(arg0 string) (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	// LookPath returns names with a slash as they are.
+	path, err := exec.LookPath(arg0)
+	if err != nil {
+		return exe, nil
+	}
+	if path, err = filepath.Abs(path); err != nil {
+		return exe, nil
+	}
+	running, errRunning := os.Stat(exe)
+	found, errFound := os.Stat(path)
+	if errRunning != nil || errFound != nil || !os.SameFile(running, found) {
+		return exe, nil
+	}
+	return path, nil
 }
 
 // Uninstall stops the service and removes its definition.

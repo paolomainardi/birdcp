@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/paolomainardi/birdcp/internal/inbox"
+	"github.com/paolomainardi/birdcp/internal/netbird"
 	"github.com/paolomainardi/birdcp/internal/receive"
 )
 
@@ -253,16 +254,7 @@ func (c *Client) do(req *http.Request) (receive.Reply, error) {
 	defer cancel()
 	resp, err := c.http.Do(req.WithContext(ctx))
 	if err != nil {
-		if errors.Is(err, syscall.ECONNREFUSED) {
-			return reply, errors.New("birdcp is not running on the other device: run `birdcp service install` there")
-		}
-		if oe, ok := errors.AsType[*net.OpError](err); ok && oe.Op == "dial" && oe.Timeout() {
-			return reply, errors.New("the other device does not answer: check that it is on, and that a NetBird access policy allows the birdcp port")
-		}
-		if lost(err) {
-			return reply, errors.New("the connection was lost: copy this file again to continue it")
-		}
-		return reply, err
+		return reply, explain(err)
 	}
 	defer resp.Body.Close()
 	// The answer is short: do not wait for a receiver that stops halfway.
@@ -286,6 +278,27 @@ func (c *Client) do(req *http.Request) (receive.Reply, error) {
 		return reply, fmt.Errorf("unexpected answer from the other device: %w", err)
 	}
 	return reply, nil
+}
+
+// explain turns a failed request into what the user can do about it.
+func explain(err error) error {
+	// The address in it means nothing to the user.
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		err = ue.Err
+	}
+	oe, isNet := errors.AsType[*net.OpError](err)
+	dialing := isNet && oe.Op == "dial"
+	switch {
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return errors.New("birdcp is not running on the other device: run `birdcp service install` there")
+	case dialing && errors.Is(err, syscall.EADDRNOTAVAIL):
+		return netbird.ErrNotConnected
+	case dialing && oe.Timeout(), errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTDOWN):
+		return errors.New("the other device does not answer: check that it is on, and that a NetBird access policy allows the birdcp port")
+	case lost(err):
+		return errors.New("the connection was lost: copy this file again to continue it")
+	}
+	return err
 }
 
 // lost reports that an open connection broke or stalled.
