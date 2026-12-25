@@ -28,7 +28,7 @@ Type `birdcp photo.png desktop:` and the file lands in `~/Downloads/birdcp` on y
 
 **Fast**
 
-- **Many files at once.** In [our test](#speed), `1,000` small files took `4 s`, and `92 s` with `scp`.
+- **Many files at once.** In [our test](#speed), `1,000` small files took `1.2 s`, and `92 s` with `scp`.
 - **Continues after an interruption.** Copy a large file again and it goes on from where it stopped.
 
 **Safe**
@@ -56,12 +56,12 @@ Choose `rsync` to keep two folders the same, to copy to a server, or for the bes
 
 | Copied               | birdcp  | `scp`    | `rsync` |
 | -------------------- | ------- | -------- | ------- |
-| 1 file of 256 MiB    | `4.7 s` | `5.1 s`  | `5.0 s` |
-| 1,000 files of 4 KiB | `4.1 s` | `92.0 s` | `0.9 s` |
+| 1 file of 256 MiB    | `4.7 s` | `5.0 s`  | `4.9 s` |
+| 1,000 files of 4 KiB | `1.2 s` | `92.1 s` | `0.9 s` |
 
-`scp` waits for the other device several times for each file. birdcp sends 8 files at a time, and `rsync` sends them all in one stream.
+`scp` waits for the other device several times for each file. birdcp sends up to 32 small files at a time, and `rsync` sends them all in one stream.
 
-These are the medians of 3 runs between two Linux devices with a direct NetBird connection and 22 ms of latency, with birdcp 0.1.1, OpenSSH 10.6 and rsync 3.5. To measure your own devices, run [`scripts/benchmark.sh`](scripts/benchmark.sh):
+These are the medians of 3 runs between two Linux devices with a direct NetBird connection and 22 ms of latency, with birdcp 0.1.2, OpenSSH 10.6 and rsync 3.5. To measure your own devices, run [`scripts/benchmark.sh`](scripts/benchmark.sh):
 
 ```sh
 scripts/benchmark.sh desktop me@desktop.netbird.cloud
