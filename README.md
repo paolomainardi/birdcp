@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.svg" width="112" alt="birddrop logo: a drop falling into a tray"></p>
+<p align="center"><img src="assets/logo.svg" width="112" alt="birddrop logo: a drop-shaped bird landing in a tray"></p>
 
 <h1 align="center">birddrop</h1>
 
