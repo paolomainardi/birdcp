@@ -14,13 +14,32 @@
 
 <p align="center"><img src="demo/demo.gif" width="760" alt="A terminal session: birdcp devices shows which devices are ready, then birdcp copies two files and a folder of photos to the desktop, with a progress bar."></p>
 
-The files land in `~/Downloads/birdcp` on the other device. You can [choose another directory](#use).
+Type `birdcp photo.png desktop:` and the file lands in `~/Downloads/birdcp` on your other device. There is no server to run, no SSH account to set up and no cloud in between.
 
-- Files go straight from one device to the other, through NetBird's encrypted tunnel.
-- A device accepts files only from devices that belong to the same NetBird user.
-- An existing file is never overwritten: a second `notes.pdf` becomes `notes (1).pdf`.
-- A large file that is interrupted continues where it stopped when you copy it again.
-- No NetBird credential is stored on your devices.
+## Features
+
+**Easy**
+
+- **Works like `scp`.** Copy files, or whole folders with `-r`.
+- **Short names.** `desk:` is enough for `desktop:` when only one device matches.
+- **Tab completion** for devices, files and options in bash, zsh and fish.
+- **Always listening.** A background service receives files and shows a notification.
+- **Clear output.** See which devices are ready, the speed and the time left. In a script, the output is plain text and the exit code tells whether everything arrived.
+
+**Fast**
+
+- **Many files at once.** Between two Linux devices, `1,000` files of `4 kB` took `4 s`, and `92 s` with `scp`. One large file takes the same time as `scp`.
+- **Continues after an interruption.** Copy a large file again and it goes on from where it stopped.
+
+**Safe**
+
+- **Only your devices.** A device refuses files from anybody else, colleagues on the same network included.
+- **Encrypted** on the whole way by NetBird. Nothing is stored in between.
+- **Checked.** A file appears only when its checksum matches.
+- **Never overwrites.** A second `notes.pdf` becomes `notes (1).pdf`.
+- **No credentials left behind.** You sign in once, and the token is discarded.
+
+It also comes with a [skill for AI agents](#use-it-from-an-ai-agent), so you can ask yours to "send this report to my desktop".
 
 ## What you need
 
