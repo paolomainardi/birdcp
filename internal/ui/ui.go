@@ -129,6 +129,7 @@ type Bar struct {
 	u     *UI
 	name  string
 	stage string
+	first int64 // already done at the start, from an interrupted copy
 	start time.Time
 	last  time.Time
 }
@@ -148,7 +149,7 @@ func (b *Bar) Update(stage string, done, total int64) {
 	}
 	now := time.Now()
 	if stage != b.stage {
-		b.stage, b.start, b.last = stage, now, now
+		b.stage, b.first, b.start, b.last = stage, done, now, now
 	}
 	if now.Sub(b.last) < drawEvery {
 		return
@@ -162,7 +163,7 @@ func (b *Bar) line(done, total int64, elapsed time.Duration) string {
 	full := int(done * barWidth / total)
 	bar := b.u.Accent(strings.Repeat("━", full)) + b.u.Dim(strings.Repeat("─", barWidth-full))
 	detail := b.stage
-	if speed := int64(float64(done) / elapsed.Seconds()); b.stage == "Sending" && speed > 0 {
+	if speed := int64(float64(done-b.first) / elapsed.Seconds()); b.stage == "Sending" && speed > 0 {
 		left := time.Duration((total-done)/speed+1) * time.Second
 		detail = Size(speed) + "/s  " + left.String() + " left"
 	}

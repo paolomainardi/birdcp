@@ -2,15 +2,19 @@ package send
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/paolomainardi/birdcp/internal/devices"
 	"github.com/paolomainardi/birdcp/internal/inbox"
@@ -40,7 +44,11 @@ func receiver(t *testing.T, allow bool, maxSize int64) (*Client, string) {
 	}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
-	return New(netip.MustParseAddrPort(srv.Listener.Addr().String())), dir
+	return New(Route{
+		To:     netip.MustParseAddrPort(srv.Listener.Addr().String()),
+		From:   netip.MustParseAddr("127.0.0.1"),
+		Verify: func(context.Context) error { return nil },
+	}), dir
 }
 
 func file(t *testing.T, name, body string) string {
@@ -199,5 +207,142 @@ func TestDirPathThroughALinkAndUp(t *testing.T) {
 	t.Chdir(filepath.Join(base, "right", "photos"))
 	if got := DirName("."); got != "photos" {
 		t.Fatalf("DirName(.) = %q", got)
+	}
+}
+
+func TestEachConnectionIsVerified(t *testing.T) {
+	c, dir := receiver(t, true, 0)
+	route := Route{
+		To:     netip.MustParseAddrPort(strings.TrimPrefix(c.base, "http://")),
+		From:   netip.MustParseAddr("127.0.0.1"),
+		Verify: func(context.Context) error { return errors.New("NetBird is away") },
+	}
+	if _, err := New(route).File(t.Context(), file(t, "a.txt", "x"), nil); err == nil || !strings.Contains(err.Error(), "NetBird is away") {
+		t.Fatalf("err = %v", err)
+	}
+	// An address this device does not have, as when NetBird goes down.
+	route.From, route.Verify = netip.MustParseAddr("192.0.2.1"), func(context.Context) error { return nil }
+	if _, err := New(route).File(t.Context(), file(t, "a.txt", "x"), nil); err == nil {
+		t.Fatal("connected from another address")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("stored: %v", entries)
+	}
+}
+
+func TestFileSwappedDuringTheCopy(t *testing.T) {
+	c, dir := receiver(t, true, 0)
+	src := t.TempDir()
+	secret := file(t, "secret", "secret")
+	tree, err := os.OpenRoot(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tree.Close()
+	if err := os.WriteFile(filepath.Join(src, "real"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, make := range map[string]func(string) error{
+		"out":  func(p string) error { return os.Symlink(secret, p) },
+		"in":   func(p string) error { return os.Symlink("real", p) },
+		"pipe": func(p string) error { return syscall.Mkfifo(p, 0o600) },
+	} {
+		if err := make(filepath.Join(src, name)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.putFrom(t.Context(), tree, name, name, nil); err == nil {
+			t.Errorf("%s was sent", name)
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("stored: %v", entries)
+	}
+}
+
+func TestInterruptedCopyContinues(t *testing.T) {
+	c, dir := receiver(t, true, 0)
+	body := strings.Repeat("0123456789", 3_000_000)
+	path := file(t, "big.bin", body)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if _, err := c.File(ctx, path, func(stage string, done, total int64) {
+		if stage == "Sending" && done > total/2 {
+			cancel()
+		}
+	}); err == nil {
+		t.Fatal("the copy was not interrupted")
+	}
+	// The receiver notices the closed connection a moment later.
+	var sent Sent
+	var err error
+	for range 50 {
+		time.Sleep(20 * time.Millisecond)
+		if sent, err = c.File(t.Context(), path, nil); err != nil || sent.Resumed > 0 {
+			break
+		}
+	}
+	if err != nil || sent.Resumed == 0 || sent.Resumed >= int64(len(body)) {
+		t.Fatalf("sent = %+v, %v", sent, err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, sent.Name))
+	if err != nil || string(got) != body {
+		t.Fatalf("content differs: %d bytes, %v", len(got), err)
+	}
+}
+
+func TestManySmallFiles(t *testing.T) {
+	c, dir := receiver(t, true, 0)
+	src := filepath.Join(t.TempDir(), "many")
+	if err := os.Mkdir(src, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 300 {
+		if err := os.WriteFile(filepath.Join(src, strconv.Itoa(i)), []byte(strconv.Itoa(i)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var last int64
+	sent, err := c.Dir(t.Context(), src, func(_ string, done, total int64) {
+		if done < last || done > total {
+			t.Errorf("progress went from %d to %d of %d", last, done, total)
+		}
+		last = done
+	}, func(name string, err error) { t.Errorf("%s: %v", name, err) })
+	if err != nil || sent.Files != 300 {
+		t.Fatalf("sent = %+v, %v", sent, err)
+	}
+	for i := range 300 {
+		if got, err := os.ReadFile(filepath.Join(dir, "many", strconv.Itoa(i))); err != nil || string(got) != strconv.Itoa(i) {
+			t.Fatalf("%d: %q, %v", i, got, err)
+		}
+	}
+}
+
+func TestTwinFilesContinueTogether(t *testing.T) {
+	c, dir := receiver(t, true, 0)
+	body := strings.Repeat("0123456789", 500_000)
+	src := filepath.Join(t.TempDir(), "twins")
+	if err := os.Mkdir(src, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"a", "b", "c", "d"}
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(src, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sum := sha256.Sum256([]byte(body))
+	hidden := filepath.Join(dir, ".birdcp-partial-"+hex.EncodeToString(sum[:]))
+	if err := os.WriteFile(hidden, []byte(body[:2_000_000]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sent, err := c.Dir(t.Context(), src, nil, func(name string, err error) { t.Errorf("%s: %v", name, err) })
+	if err != nil || sent.Files != len(names) {
+		t.Fatalf("sent = %+v, %v", sent, err)
+	}
+	for _, name := range names {
+		if got, err := os.ReadFile(filepath.Join(dir, "twins", name)); err != nil || string(got) != body {
+			t.Errorf("%s: %d bytes, %v", name, len(got), err)
+		}
 	}
 }

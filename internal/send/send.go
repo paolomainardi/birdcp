@@ -14,10 +14,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/paolomainardi/birdcp/internal/inbox"
 	"github.com/paolomainardi/birdcp/internal/receive"
 )
 
@@ -30,15 +33,31 @@ type Client struct {
 	http *http.Client
 }
 
-// New returns a client for the receiver at addr.
-func New(addr netip.AddrPort) *Client {
+// parallel is how many files of a folder travel at once. Small files spend
+// most of their time waiting for an answer.
+const parallel = 8
+
+// Route says how a client may reach the receiver.
+type Route struct {
+	// To is the address of the receiver.
+	To netip.AddrPort
+	// From is the NetBird address of this device. Connections start from it, so
+	// they cannot leave through another network.
+	From netip.Addr
+	// Verify runs before each new connection. An error stops the copy.
+	Verify func(context.Context) error
+}
+
+// New returns a client for one receiver.
+func New(route Route) *Client {
 	return &Client{
-		base: "http://" + addr.String(),
+		base: "http://" + route.To.String(),
 		http: &http.Client{
 			// No proxy and no redirect: files go to this address only.
 			Transport: &http.Transport{
-				DialContext:           dial,
+				DialContext:           route.dial,
 				ResponseHeaderTimeout: 2 * time.Minute,
+				MaxIdleConnsPerHost:   parallel,
 				ExpectContinueTimeout: 30 * time.Second,
 			},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -48,8 +67,12 @@ func New(addr netip.AddrPort) *Client {
 
 // dial connects with a limit on how long one write can wait, so a receiver
 // that stops reading cannot hold the sender forever.
-func dial(ctx context.Context, network, addr string) (net.Conn, error) {
-	conn, err := (&net.Dialer{Timeout: 15 * time.Second}).DialContext(ctx, network, addr)
+func (r Route) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	if err := r.Verify(ctx); err != nil {
+		return nil, err
+	}
+	d := net.Dialer{Timeout: 15 * time.Second, LocalAddr: net.TCPAddrFromAddrPort(netip.AddrPortFrom(r.From, 0))}
+	conn, err := d.DialContext(ctx, network, addr)
 	if err != nil {
 		return nil, err
 	}
@@ -75,64 +98,136 @@ type Sent struct {
 	// Dir is the receiver's inbox. Older receivers do not report it.
 	Dir  string
 	Size int64
+	// Resumed is how much was already there from an interrupted copy.
+	Resumed int64
 }
 
 // File sends one file.
 func (c *Client) File(ctx context.Context, path string, progress Progress) (Sent, error) {
-	return c.put(ctx, path, filepath.Base(path), progress)
-}
-
-// put sends the file at path under the name target, with "/" separators.
-func (c *Client) put(ctx context.Context, path, target string, progress Progress) (Sent, error) {
-	// Check first: opening a named pipe would wait for a writer.
-	info, err := os.Stat(path)
+	f, err := openRegular(path)
 	if err != nil {
-		return Sent{}, reason(err)
-	}
-	if info.IsDir() {
-		return Sent{}, ErrIsDir
-	}
-	if !info.Mode().IsRegular() {
-		return Sent{}, errors.New("is not a regular file")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return Sent{}, reason(err)
+		return Sent{}, err
 	}
 	defer f.Close()
-	if progress == nil {
-		progress = func(string, int64, int64) {}
+	return c.put(ctx, f, filepath.Base(path), progress)
+}
+
+// openFlags do not wait for the writer of a named pipe.
+const openFlags = os.O_RDONLY | syscall.O_NONBLOCK
+
+func openRegular(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, openFlags, 0)
+	if err != nil {
+		return nil, reason(err)
 	}
+	if err := checkRegular(f); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// checkRegular looks at the open file, which cannot be swapped any more.
+func checkRegular(f *os.File) error {
+	info, err := f.Stat()
+	switch {
+	case err != nil:
+		return reason(err)
+	case info.IsDir():
+		return ErrIsDir
+	case !info.Mode().IsRegular():
+		return errors.New("is not a regular file")
+	}
+	return nil
+}
+
+// put sends an open file under the name target, with "/" separators.
+func (c *Client) put(ctx context.Context, f *os.File, target string, progress Progress) (Sent, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return Sent{}, reason(err)
+	}
+	progress = forward(progress)
 	h := sha256.New()
 	size, err := io.Copy(h, &meter{r: f, stage: "Reading", total: info.Size(), progress: progress, ctx: ctx})
 	if err != nil {
 		return Sent{}, err
 	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return Sent{}, err
+	digest := receive.FormatDigest(h.Sum(nil))
+	var offset int64
+	if size >= inbox.ResumeSize {
+		if offset, err = c.offset(ctx, digest); err != nil {
+			return Sent{}, err
+		}
+		offset = min(offset, size)
 	}
-
-	// http.NoBody keeps "Content-Length: 0" for an empty file.
-	var body io.Reader = http.NoBody
-	if size > 0 {
-		body = &meter{r: io.LimitReader(f, size), stage: "Sending", total: size, progress: progress, ctx: ctx}
+	reply, err := c.upload(ctx, f, target, digest, offset, size, progress)
+	if errors.Is(err, errConflict) {
+		// Another copy of the same content took the unfinished file.
+		offset = 0
+		reply, err = c.upload(ctx, f, target, digest, 0, size, progress)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.base+"/v1/files/"+escape(target), body)
 	if err != nil {
 		return Sent{}, err
 	}
-	req.ContentLength = size
-	req.Header.Set("Content-Digest", receive.FormatDigest(h.Sum(nil)))
-	if size > 1<<20 {
+	return Sent{Name: reply.Name, Dir: reply.Dir, Size: size, Resumed: offset}, nil
+}
+
+// forward hides that a second attempt starts again from the beginning.
+func forward(progress Progress) Progress {
+	if progress == nil {
+		return func(string, int64, int64) {}
+	}
+	var mu sync.Mutex
+	var current string
+	var high int64
+	return func(stage string, done, total int64) {
+		mu.Lock()
+		defer mu.Unlock()
+		if stage != current {
+			current, high = stage, 0
+		}
+		high = max(high, done)
+		progress(stage, high, total)
+	}
+}
+
+var errConflict = errors.New("the other device is busy with the same file, try again")
+
+// upload sends f from offset to size.
+func (c *Client) upload(ctx context.Context, f *os.File, target, digest string, offset, size int64, progress Progress) (receive.Reply, error) {
+	// http.NoBody keeps "Content-Length: 0" when there is nothing to send.
+	var body io.Reader = http.NoBody
+	if size > offset {
+		// A section has its own position: an earlier request can still read f.
+		body = &meter{r: io.NewSectionReader(f, offset, size-offset), stage: "Sending", done: offset, total: size, progress: progress, ctx: ctx}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.base+"/v1/files/"+escape(target), body)
+	if err != nil {
+		return receive.Reply{}, err
+	}
+	req.ContentLength = size - offset
+	if offset > 0 {
+		req.Header.Set(receive.OffsetHeader, strconv.FormatInt(offset, 10))
+	}
+	req.Header.Set("Content-Digest", digest)
+	if size-offset > 1<<20 {
 		// Wait for the receiver's answer before sending the content, so a large
 		// file that is refused is never transmitted.
 		req.Header.Set("Expect", "100-continue")
 	}
-	reply, err := c.do(req)
+	return c.do(req)
+}
+
+// offset asks how much of an interrupted copy of the same content is there.
+func (c *Client) offset(ctx context.Context, digest string) (int64, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/v1/partial", http.NoBody)
 	if err != nil {
-		return Sent{}, err
+		return 0, err
 	}
-	return Sent{Name: reply.Name, Dir: reply.Dir, Size: size}, nil
+	req.Header.Set("Content-Digest", digest)
+	reply, err := c.do(req)
+	return max(reply.Offset, 0), err
 }
 
 func (c *Client) mkdir(ctx context.Context, target string) (receive.Reply, error) {
@@ -164,6 +259,9 @@ func (c *Client) do(req *http.Request) (receive.Reply, error) {
 		if oe, ok := errors.AsType[*net.OpError](err); ok && oe.Op == "dial" && oe.Timeout() {
 			return reply, errors.New("the other device does not answer: check that it is on, and that a NetBird access policy allows the birdcp port")
 		}
+		if lost(err) {
+			return reply, errors.New("the connection was lost: copy this file again to continue it")
+		}
 		return reply, err
 	}
 	defer resp.Body.Close()
@@ -174,9 +272,11 @@ func (c *Client) do(req *http.Request) (receive.Reply, error) {
 		return reply, err
 	}
 	switch resp.StatusCode {
-	case http.StatusCreated:
+	case http.StatusOK, http.StatusCreated:
 	case http.StatusForbidden:
 		return reply, errors.New("the other device does not know this one: run `birdcp login` there")
+	case http.StatusConflict:
+		return reply, errConflict
 	case http.StatusNotFound:
 		return reply, errors.New("the other device has an older birdcp: update it there")
 	default:
@@ -186,6 +286,14 @@ func (c *Client) do(req *http.Request) (receive.Reply, error) {
 		return reply, fmt.Errorf("unexpected answer from the other device: %w", err)
 	}
 	return reply, nil
+}
+
+// lost reports that an open connection broke or stalled.
+func lost(err error) bool {
+	if oe, ok := errors.AsType[*net.OpError](err); ok && (oe.Op == "read" || oe.Op == "write") {
+		return true
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // meter reports what is read through it, and stops when ctx is done.

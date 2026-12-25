@@ -104,7 +104,7 @@ func TestReceiveStopsCleanly(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	for _, args := range [][]string{nil, {"nope"}, {"main.go"}, {"desktop:"}, {"main.go", ":"}, {"main.go", "desktop"}, {"main.go", "desktop:dir"}, {"service"}, {"receive", "-port", "0"}} {
+	for _, args := range [][]string{nil, {"nope"}, {"main.go"}, {"desktop:"}, {"main.go", ":"}, {"main.go", "desktop"}, {"main.go", "desktop:dir"}, {"service"}, {"receive", "-port", "0"}, {"receive", "-max-size", "-1"}} {
 		var out bytes.Buffer
 		if err := run(t.Context(), args, &out, &out); !errors.Is(err, errUsage) || out.Len() == 0 {
 			t.Errorf("%v: err = %v, output %q", args, err, out.String())
@@ -143,6 +143,31 @@ func TestParseMixed(t *testing.T) {
 		got, err := parseMixed(fs, strings.Fields(tc.args))
 		if err != nil || strings.Join(got, " ") != tc.want || *r != tc.recursive {
 			t.Errorf("%s: %v, r=%v, %v", tc.args, got, *r, err)
+		}
+	}
+}
+
+// Completing "birdcp a.txt desktop:" must never start the copy.
+func TestCompletionNeverCopies(t *testing.T) {
+	setup(t)
+	var out, errOut bytes.Buffer
+	if err := run(t.Context(), []string{"__complete", "main.go", "desktop:"}, &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if errOut.Len() != 0 || strings.Contains(out.String(), "To ") {
+		t.Fatalf("copied: %q %q", out.String(), errOut.String())
+	}
+}
+
+func TestAbsPathKeepsTheMeaning(t *testing.T) {
+	t.Chdir(t.TempDir())
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{"link/../x": wd + "/link/../x", "/a/../b": "/a/../b"} {
+		if got, err := absPath(path); err != nil || got != want {
+			t.Errorf("absPath(%q) = %q, %v", path, got, err)
 		}
 	}
 }
