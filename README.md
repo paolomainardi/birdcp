@@ -43,10 +43,11 @@ It also comes with a [skill for AI agents](#use-it-from-an-ai-agent), so you can
 
 ## What you need
 
-- Linux or macOS on both devices.
-- NetBird connected on both, each enrolled with **your own user**. Devices enrolled with a setup key have no owner, so birdcp does not list them.
-- A NetBird access policy that lets your devices reach each other on TCP port `44144`.
-- In the NetBird dashboard, `Settings` > `Permissions` > `Restrict dashboard for regular users` turned **off**, unless you are an administrator. With it on, NetBird does not tell you which devices are yours.
+- Two devices with Linux or macOS.
+- NetBird on both, connected with **your own user**.
+- A NetBird network that lets your devices reach each other and tells you which ones are yours.
+
+[Set up NetBird for birdcp](docs/netbird.md) explains the last two. If somebody else manages your NetBird network, send them that page.
 
 ## Install
 
@@ -139,7 +140,7 @@ This writes it to `~/.agents/skills`, which many agents read, and to `~/.claude/
 - **`none of your devices is "desktop"`**: run `birdcp login` again on this device.
 - **`the other device does not know this one`**: run `birdcp login` again on the receiving device.
 - **`birdcp is not running on the other device`**: run `birdcp service install` there.
-- **`the other device does not answer`**: check that it is on and that a NetBird access policy allows TCP port `44144`.
+- **`the other device does not answer`**: check that it is on, then the [access policy](docs/netbird.md#1-let-the-devices-reach-each-other).
 - **`this NetBird server does not offer device sign-in`** or **`sign-in discovery`** errors: your server uses its own identity provider. Pass it with `birdcp login -issuer <url> -client-id <id>`.
 
 The log of the background service is in `journalctl --user -u birdcp` on Linux and `~/Library/Logs/birdcp.log` on macOS.
