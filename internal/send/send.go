@@ -30,14 +30,25 @@ type Client struct {
 	http *http.Client
 }
 
-// New returns a client for the receiver at addr.
-func New(addr netip.AddrPort) *Client {
+// Route says how a client may reach the receiver.
+type Route struct {
+	// To is the address of the receiver.
+	To netip.AddrPort
+	// From is the NetBird address of this device. Connections start from it, so
+	// they cannot leave through another network.
+	From netip.Addr
+	// Verify runs before each new connection. An error stops the copy.
+	Verify func(context.Context) error
+}
+
+// New returns a client for one receiver.
+func New(route Route) *Client {
 	return &Client{
-		base: "http://" + addr.String(),
+		base: "http://" + route.To.String(),
 		http: &http.Client{
 			// No proxy and no redirect: files go to this address only.
 			Transport: &http.Transport{
-				DialContext:           dial,
+				DialContext:           route.dial,
 				ResponseHeaderTimeout: 2 * time.Minute,
 				ExpectContinueTimeout: 30 * time.Second,
 			},
@@ -48,8 +59,12 @@ func New(addr netip.AddrPort) *Client {
 
 // dial connects with a limit on how long one write can wait, so a receiver
 // that stops reading cannot hold the sender forever.
-func dial(ctx context.Context, network, addr string) (net.Conn, error) {
-	conn, err := (&net.Dialer{Timeout: 15 * time.Second}).DialContext(ctx, network, addr)
+func (r Route) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	if err := r.Verify(ctx); err != nil {
+		return nil, err
+	}
+	d := net.Dialer{Timeout: 15 * time.Second, LocalAddr: net.TCPAddrFromAddrPort(netip.AddrPortFrom(r.From, 0))}
+	conn, err := d.DialContext(ctx, network, addr)
 	if err != nil {
 		return nil, err
 	}
@@ -79,27 +94,49 @@ type Sent struct {
 
 // File sends one file.
 func (c *Client) File(ctx context.Context, path string, progress Progress) (Sent, error) {
-	return c.put(ctx, path, filepath.Base(path), progress)
-}
-
-// put sends the file at path under the name target, with "/" separators.
-func (c *Client) put(ctx context.Context, path, target string, progress Progress) (Sent, error) {
-	// Check first: opening a named pipe would wait for a writer.
-	info, err := os.Stat(path)
+	f, err := openRegular(path)
 	if err != nil {
-		return Sent{}, reason(err)
-	}
-	if info.IsDir() {
-		return Sent{}, ErrIsDir
-	}
-	if !info.Mode().IsRegular() {
-		return Sent{}, errors.New("is not a regular file")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return Sent{}, reason(err)
+		return Sent{}, err
 	}
 	defer f.Close()
+	return c.put(ctx, f, filepath.Base(path), progress)
+}
+
+// openFlags do not wait for the writer of a named pipe.
+const openFlags = os.O_RDONLY | syscall.O_NONBLOCK
+
+func openRegular(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, openFlags, 0)
+	if err != nil {
+		return nil, reason(err)
+	}
+	if err := checkRegular(f); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// checkRegular looks at the open file, which cannot be swapped any more.
+func checkRegular(f *os.File) error {
+	info, err := f.Stat()
+	switch {
+	case err != nil:
+		return reason(err)
+	case info.IsDir():
+		return ErrIsDir
+	case !info.Mode().IsRegular():
+		return errors.New("is not a regular file")
+	}
+	return nil
+}
+
+// put sends an open file under the name target, with "/" separators.
+func (c *Client) put(ctx context.Context, f *os.File, target string, progress Progress) (Sent, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return Sent{}, reason(err)
+	}
 	if progress == nil {
 		progress = func(string, int64, int64) {}
 	}

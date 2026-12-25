@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 )
@@ -29,9 +30,16 @@ func (c *Client) Dir(ctx context.Context, dir string, progress Progress, problem
 	if err != nil {
 		return sent, reason(err)
 	}
+	// Files are opened inside this root, so one that is replaced by a link
+	// during the copy cannot lead out of the folder.
+	tree, err := os.OpenRoot(root)
+	if err != nil {
+		return sent, reason(err)
+	}
+	defer tree.Close()
 	type item struct {
-		path, rel string
-		dir       bool
+		rel string
+		dir bool
 	}
 	var items []item
 	var total int64
@@ -49,12 +57,12 @@ func (c *Client) Dir(ctx context.Context, dir string, progress Progress, problem
 			return nil
 		case p == root:
 		case e.IsDir():
-			items = append(items, item{p, rel, true})
+			items = append(items, item{rel, true})
 		case e.Type().IsRegular():
 			if info, err := e.Info(); err == nil {
 				total += info.Size()
 			}
-			items = append(items, item{p, rel, false})
+			items = append(items, item{rel, false})
 		default:
 			sent.Skipped++
 		}
@@ -75,7 +83,7 @@ func (c *Client) Dir(ctx context.Context, dir string, progress Progress, problem
 			_, err = c.mkdir(ctx, target)
 		} else {
 			var file Sent
-			file, err = c.put(ctx, it.path, target, func(stage string, done, _ int64) {
+			file, err = c.putFrom(ctx, tree, it.rel, target, func(stage string, done, _ int64) {
 				if stage == "Sending" && progress != nil {
 					progress(stage, min(sent.Size+done, total), total)
 				}
@@ -93,6 +101,28 @@ func (c *Client) Dir(ctx context.Context, dir string, progress Progress, problem
 		}
 	}
 	return sent, nil
+}
+
+// putFrom sends a file of a folder, which must still be the regular file that
+// was listed.
+func (c *Client) putFrom(ctx context.Context, tree *os.Root, rel, target string, progress Progress) (Sent, error) {
+	errChanged := errors.New("changed during the copy")
+	listed, err := tree.Lstat(rel)
+	if err != nil {
+		return Sent{}, reason(err)
+	}
+	if !listed.Mode().IsRegular() {
+		return Sent{}, errChanged
+	}
+	f, err := tree.OpenFile(rel, openFlags, 0)
+	if err != nil {
+		return Sent{}, reason(err)
+	}
+	defer f.Close()
+	if opened, err := f.Stat(); err != nil || !os.SameFile(listed, opened) {
+		return Sent{}, errChanged
+	}
+	return c.put(ctx, f, target, progress)
 }
 
 // DirName is the name a folder gets on the other device. A path such as "."

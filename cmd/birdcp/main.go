@@ -111,6 +111,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		printHelp(stderr)
 		return errUsage
 	}
+	// First: the words being completed can look like a whole copy command.
+	if args[0] == "__complete" {
+		return runComplete(args[1:], stdout)
+	}
 	// A device at the end makes it a copy, even of a file called "devices".
 	if strings.HasSuffix(args[len(args)-1], ":") {
 		return runCopy(ctx, args, stdout, stderr)
@@ -128,8 +132,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runService(ctx, args, stdout, stderr)
 	case "completion":
 		return runCompletion(args, stdout, stderr)
-	case "__complete":
-		return runComplete(args, stdout)
 	case "version", "-version", "--version":
 		fmt.Fprintln(stdout, "birdcp", buildVersion())
 		return nil
@@ -373,13 +375,27 @@ func runCopy(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return fmt.Errorf("%q matches %d devices: %s", device, len(names), strings.Join(names, ", "))
 	}
 	d := found[0]
-	if local, err := st.LocalAddr(); err == nil && d.IP == local {
+	local, err := st.LocalAddr()
+	if err != nil {
+		return err
+	}
+	if d.IP == local {
 		return fmt.Errorf("%s is this device", d.Name)
 	}
 	if err := snap.Verify(st, d); err != nil {
 		return err
 	}
-	client := send.New(netip.AddrPortFrom(d.IP, *port))
+	client := send.New(send.Route{
+		To:   netip.AddrPortFrom(d.IP, *port),
+		From: local,
+		Verify: func(ctx context.Context) error {
+			now, err := readStatus(ctx)
+			if err != nil {
+				return err
+			}
+			return snap.Verify(now, d)
+		},
+	})
 	return sendAll(ctx, client, d.Name, paths, *recursive, ui.New(stdout), ui.New(stderr))
 }
 
@@ -419,14 +435,15 @@ func sendAll(ctx context.Context, client *send.Client, device string, paths []st
 		name := ui.Pad(ui.Clean(shownName(path)), width)
 		bar := errOut.Bar(name)
 		start := time.Now()
+		partial := false
 		sent, extra, err := sendOne(ctx, client, path, recursive, bar.Update, func(file string, err error) {
 			bar.Clear()
-			failed = true
+			failed, partial = true, true
 			printError(errOut, fmt.Errorf("%s  %w", ui.Clean(filepath.Join(shownName(path), file)), err))
 		})
 		bar.Clear()
 		if ctx.Err() != nil {
-			return errors.New("stopped, the last file was not sent")
+			return errors.New("stopped: the last file may or may not have arrived")
 		}
 		if err != nil {
 			failed = true
@@ -441,6 +458,10 @@ func sendAll(ctx context.Context, client *send.Client, device string, paths []st
 		}
 		if sent.Name != strings.TrimSuffix(shownName(path), "/") {
 			detail += "  saved as " + ui.Clean(sent.Name)
+		}
+		if partial {
+			out.Warn(name + out.Dim(detail+"  incomplete"))
+			continue
 		}
 		out.OK(name + out.Dim(detail))
 	}
@@ -491,6 +512,32 @@ type receiveOptions struct {
 	noNotify *bool
 }
 
+func maxSizeFlag(fs *flag.FlagSet) *int64 {
+	size := new(int64)
+	fs.Func("max-size", "largest accepted file in `bytes`, 0 for no limit (default 0)", func(s string) error {
+		n, err := strconv.ParseInt(s, 10, 64)
+		if err != nil || n < 0 {
+			return errors.New("want a number of bytes, 0 or more")
+		}
+		*size = n
+		return nil
+	})
+	return size
+}
+
+// absPath makes a path absolute without cleaning it: "link/../x" can be
+// another directory than "x".
+func absPath(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return wd + string(filepath.Separator) + path, nil
+}
+
 func receiveFlags(fs *flag.FlagSet) (receiveOptions, error) {
 	dir, err := inbox.DefaultDir()
 	if err != nil {
@@ -499,7 +546,7 @@ func receiveFlags(fs *flag.FlagSet) (receiveOptions, error) {
 	return receiveOptions{
 		port:     portFlag(fs),
 		inbox:    fs.String("inbox", dir, "`directory` for received files"),
-		maxSize:  fs.Int64("max-size", 0, "largest accepted file in `bytes`, 0 for no limit"),
+		maxSize:  maxSizeFlag(fs),
 		noNotify: fs.Bool("no-notify", false, "do not show desktop notifications"),
 	}, nil
 }
@@ -533,7 +580,7 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 
 // shortDir writes the home directory as "~".
 func shortDir(dir string) string {
-	if abs, err := filepath.Abs(dir); err == nil {
+	if abs, err := absPath(dir); err == nil {
 		dir = abs
 	}
 	home, err := os.UserHomeDir()
@@ -689,7 +736,7 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		if err := parse(fs, args[1:], 0, 0); err != nil {
 			return err
 		}
-		dir, err := filepath.Abs(*opts.inbox)
+		dir, err := absPath(*opts.inbox)
 		if err != nil {
 			return err
 		}

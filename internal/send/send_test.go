@@ -40,7 +40,11 @@ func receiver(t *testing.T, allow bool, maxSize int64) (*Client, string) {
 	}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
-	return New(netip.MustParseAddrPort(srv.Listener.Addr().String())), dir
+	return New(Route{
+		To:     netip.MustParseAddrPort(srv.Listener.Addr().String()),
+		From:   netip.MustParseAddr("127.0.0.1"),
+		Verify: func(context.Context) error { return nil },
+	}), dir
 }
 
 func file(t *testing.T, name, body string) string {
@@ -199,5 +203,54 @@ func TestDirPathThroughALinkAndUp(t *testing.T) {
 	t.Chdir(filepath.Join(base, "right", "photos"))
 	if got := DirName("."); got != "photos" {
 		t.Fatalf("DirName(.) = %q", got)
+	}
+}
+
+func TestEachConnectionIsVerified(t *testing.T) {
+	c, dir := receiver(t, true, 0)
+	route := Route{
+		To:     netip.MustParseAddrPort(strings.TrimPrefix(c.base, "http://")),
+		From:   netip.MustParseAddr("127.0.0.1"),
+		Verify: func(context.Context) error { return errors.New("NetBird is away") },
+	}
+	if _, err := New(route).File(t.Context(), file(t, "a.txt", "x"), nil); err == nil || !strings.Contains(err.Error(), "NetBird is away") {
+		t.Fatalf("err = %v", err)
+	}
+	// An address this device does not have, as when NetBird goes down.
+	route.From, route.Verify = netip.MustParseAddr("192.0.2.1"), func(context.Context) error { return nil }
+	if _, err := New(route).File(t.Context(), file(t, "a.txt", "x"), nil); err == nil {
+		t.Fatal("connected from another address")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("stored: %v", entries)
+	}
+}
+
+func TestFileSwappedDuringTheCopy(t *testing.T) {
+	c, dir := receiver(t, true, 0)
+	src := t.TempDir()
+	secret := file(t, "secret", "secret")
+	tree, err := os.OpenRoot(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tree.Close()
+	if err := os.WriteFile(filepath.Join(src, "real"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, make := range map[string]func(string) error{
+		"out":  func(p string) error { return os.Symlink(secret, p) },
+		"in":   func(p string) error { return os.Symlink("real", p) },
+		"pipe": func(p string) error { return syscall.Mkfifo(p, 0o600) },
+	} {
+		if err := make(filepath.Join(src, name)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.putFrom(t.Context(), tree, name, name, nil); err == nil {
+			t.Errorf("%s was sent", name)
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("stored: %v", entries)
 	}
 }
