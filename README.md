@@ -28,7 +28,7 @@ Type `birdcp photo.png desktop:` and the file lands in `~/Downloads/birdcp` on y
 
 **Fast**
 
-- **Many files at once.** Between two Linux devices, `1,000` files of `4 kB` took `4 s`, and `92 s` with `scp`. One large file takes the same time as `scp`.
+- **Many files at once.** In [our test](#speed), `1,000` small files took `1.2 s`, and `92 s` with `scp`.
 - **Continues after an interruption.** Copy a large file again and it goes on from where it stopped.
 
 **Safe**
@@ -40,6 +40,32 @@ Type `birdcp photo.png desktop:` and the file lands in `~/Downloads/birdcp` on y
 - **No credentials left behind.** You sign in once, and the token is discarded.
 
 It also comes with a [skill for AI agents](#use-it-from-an-ai-agent), so you can ask yours to "send this report to my desktop".
+
+## Why not just `scp`?
+
+If you already use SSH between your devices, `scp` and `rsync` work well over NetBird too. birdcp is for when you don't want to set that up:
+
+- **No SSH server.** With `scp`, the receiving device needs an SSH server, an account and your key. With birdcp, you sign in to NetBird once on each device.
+- **Files only.** An SSH login usually lets the sender run commands as well. birdcp can only add files to one folder.
+- **Nothing is replaced.** `scp` overwrites a file with the same name.
+- **It continues** a large file after an interruption. `scp` starts again.
+
+Choose `rsync` to keep two folders the same, to copy to a server, or for the best speed with many small files.
+
+### Speed
+
+| Copied               | birdcp  | `scp`    | `rsync` |
+| -------------------- | ------- | -------- | ------- |
+| 1 file of 256 MiB    | `4.7 s` | `5.0 s`  | `4.9 s` |
+| 1,000 files of 4 KiB | `1.2 s` | `92.1 s` | `0.9 s` |
+
+`scp` waits for the other device several times for each file. birdcp sends up to 32 small files at a time, and `rsync` sends them all in one stream.
+
+These are the medians of 3 runs between two Linux devices with a direct NetBird connection and 22 ms of latency, with birdcp 0.1.2, OpenSSH 10.6 and rsync 3.5. To measure your own devices, run [`scripts/benchmark.sh`](scripts/benchmark.sh):
+
+```sh
+scripts/benchmark.sh desktop me@desktop.netbird.cloud
+```
 
 ## What you need
 
