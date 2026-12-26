@@ -8,6 +8,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -260,9 +261,14 @@ func (r *runner) step(ctx context.Context) error {
 // last folder goes away. Otherwise, files deleted after a stop would be deleted
 // on the other device when the folder syncs again.
 func (s *Store) forgetFiles() error {
-	found, err := filepath.Glob(filepath.Join(s.home(), "index-*"))
-	for _, dir := range found {
-		err = errors.Join(err, os.RemoveAll(dir))
+	entries, err := os.ReadDir(s.home())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "index-") {
+			err = errors.Join(err, os.RemoveAll(filepath.Join(s.home(), e.Name())))
+		}
 	}
 	return err
 }
