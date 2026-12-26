@@ -82,7 +82,7 @@ func TestConflicts(t *testing.T) {
 
 func TestChooseCopy(t *testing.T) {
 	for answer, want := range map[string]string{"1\n": "1", "4\n\n3\n": "3", "All\n": "both", "both\n": "both", "n\n": "", "": ""} {
-		got, err := chooseCopy(t.Context(), ui.New(io.Discard), bufio.NewReader(strings.NewReader(answer)), 2)
+		got, err := chooseCopy(t.Context(), ui.New(io.Discard), bufio.NewReader(strings.NewReader(answer)), syncing.Conflict{Others: make([]syncing.Copy, 2)})
 		if err != nil || got != want {
 			t.Errorf("%q: %q, %v", answer, got, err)
 		}

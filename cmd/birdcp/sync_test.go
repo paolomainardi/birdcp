@@ -84,6 +84,7 @@ func TestSyncMistakes(t *testing.T) {
 		"the device is missing":            {"notes"},
 		"none of your devices is \"gone\"": {"list", "gone:"}, // a folder called "list"
 		"the folder is missing":            {"desktop:"},
+		"sync -one-way notes <device>:":    {"-one-way", "notes"},
 		"none of your devices is \"nope\"": {"notes", "nope:"},
 		"is not in sync":                   {"stop", "notes"},
 		"no request is called":             {"decline", "notes"},
@@ -164,14 +165,14 @@ func TestCancelledRequestsGoAway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := currentRequests(t.Context(), store, func(_ context.Context, device, _ string) (string, error) {
+	st, err := currentRequests(t.Context(), store, func(_ context.Context, device, _ string) (syncing.Answer, error) {
 		switch device {
 		case "wanted":
-			return syncing.Accepted, nil
+			return syncing.Answer{State: syncing.Accepted}, nil
 		case "offline":
-			return "", errors.New("offline")
+			return syncing.Answer{}, errors.New("offline")
 		}
-		return syncing.Unknown, nil
+		return syncing.Answer{State: syncing.Unknown}, nil
 	})
 	var left []string
 	for _, r := range st.Requests {

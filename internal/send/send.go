@@ -391,20 +391,22 @@ func (c *Client) AskSync(ctx context.Context, r syncing.Request) (syncing.Answer
 			err = &syncing.MissingError{Install: refused.text}
 		case http.StatusTooManyRequests:
 			err = syncing.ErrTooMany
+		case http.StatusConflict:
+			err = syncing.ErrMode
 		}
 	}
 	return answer, err
 }
 
 // SyncState asks the other device where a folder stands there.
-func (c *Client) SyncState(ctx context.Context, id string) (string, error) {
+func (c *Client) SyncState(ctx context.Context, id string) (syncing.Answer, error) {
 	var answer syncing.Answer
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/v1/sync/"+url.PathEscape(id), http.NoBody)
 	if err != nil {
-		return "", err
+		return answer, err
 	}
 	err = c.exchange(req, &answer)
-	return answer.State, err
+	return answer, err
 }
 
 // SyncVersions asks when the old versions of a file on the other device were

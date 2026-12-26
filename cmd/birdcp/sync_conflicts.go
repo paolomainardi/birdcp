@@ -218,7 +218,7 @@ func runSyncResolve(ctx context.Context, store *syncing.Store, args []string, st
 		return errUsage
 	case *keep == "":
 		printConflict(out, c)
-		if *keep, err = chooseCopy(ctx, out, bufio.NewReader(stdin), len(c.Others)); err != nil || *keep == "" {
+		if *keep, err = chooseCopy(ctx, out, bufio.NewReader(stdin), c); err != nil || *keep == "" {
 			return err
 		}
 	case *keep == "other" && len(c.Others) > 1:
@@ -275,9 +275,10 @@ func resolve(ctx context.Context, store *syncing.Store, c syncing.Conflict, keep
 }
 
 // chooseCopy asks what to keep: a number, "both", or "" for nothing now.
-func chooseCopy(ctx context.Context, out *ui.UI, in *bufio.Reader, others int) (string, error) {
+func chooseCopy(ctx context.Context, out *ui.UI, in *bufio.Reader, c syncing.Conflict) (string, error) {
+	others := len(c.Others)
 	out.Line()
-	out.Line(out.Dim("The choice goes to every device. What you do not keep becomes an old version, which can come back."))
+	out.Line(out.Dim("The choice counts " + reach(c.Folder) + ". What you do not keep becomes an old version, which can come back."))
 	numbers, all := "1, 2", "both"
 	if others > 1 {
 		numbers, all = "1 to "+strconv.Itoa(others+1), "all"

@@ -6,6 +6,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ### Added
 
+- `birdcp sync -one-way <folder> <device>:` only sends, and changes on the other device stay there.
 - `birdcp sync pause` and `birdcp sync resume` stop one folder or all of them for a while.
 - `birdcp sync limit 5MB` limits the speed of sync.
 - `birdcp sync ignore <folder> <pattern>...` leaves files such as `node_modules` out of a synced folder, on every device.

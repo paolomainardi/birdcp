@@ -1,11 +1,12 @@
 # Sync a folder
 
-`birdcp sync` keeps a folder the same on two of your devices, in both directions. [The README](../README.md#sync-a-folder) shows how to start.
+`birdcp sync` keeps a folder the same on two of your devices, in both directions or [one way](#one-way). [The README](../README.md#sync-a-folder) shows how to start.
 
 | Command                                    | What it does                                                    |
 | ------------------------------------------ | --------------------------------------------------------------- |
 | `birdcp sync list`                         | Shows the folders in sync, the requests and what needs you      |
 | `birdcp sync <folder> <device>:`           | Asks a device to sync a folder                                  |
+| `birdcp sync -one-way <folder> <device>:`  | The same, but [only sends](#one-way)                            |
 | `birdcp sync accept [name] [folder]`       | Accepts a request, in another folder if you give one            |
 | `birdcp sync decline <name>`               | Refuses a request                                               |
 | `birdcp sync conflicts [folder]`           | Lists the files that both devices changed                       |
@@ -87,6 +88,27 @@ Good to know:
 - **On a Mac**, upper and lower case are the same in a pattern. On Linux they are not.
 - **A device with an older birdcp** does not follow the patterns. The devices that do neither send it these files nor take them, but two older devices still exchange them. Update birdcp and run `birdcp service install` there.
 - **If you wrote a `.stignore` for Syncthing**, its lines stay and still count, on that device only. birdcp adds its own in a marked block at the top.
+
+## One way
+
+`-one-way` only sends. Use it for photos, or for a copy of a folder that must not change yours:
+
+```sh
+birdcp sync -one-way ~/photos desktop:
+```
+
+The other device shows `one way, from macbook` before you accept. What you change, add or delete there stays there, and `birdcp sync list` counts it as `changed here`.
+
+When you change or delete one of those files on the sending device:
+
+- **The new version arrives**, also for a file that was deleted there.
+- **The version of the receiving device stays** next to it, with `sync-conflict` in its name.
+
+`ignore`, `restore` and `resolve` also count only there when you run them on the receiving device.
+
+To get the original of one file back, run `touch <file>` on the sending device. To start again with the whole folder, run `birdcp sync stop <folder>` on both devices and move the folder away on the receiving one. Then ask again, and accept.
+
+The direction belongs to the folder, so all its devices have the same one. To change it, stop the sync on both devices and ask again. Both devices need a birdcp that knows `-one-way`.
 
 ## Pause it or slow it down
 

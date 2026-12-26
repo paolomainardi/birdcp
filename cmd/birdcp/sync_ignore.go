@@ -82,7 +82,12 @@ func runSyncIgnore(store *syncing.Store, args []string, stdout, stderr io.Writer
 		return err
 	}
 	u := ui.New(stdout)
-	printIgnore(u, dir, rules)
+	st, err := store.Load()
+	if err != nil {
+		return err
+	}
+	folder, _ := st.Find(dir)
+	printIgnore(u, dir, reach(folder), rules)
 	if len(names) == 0 {
 		return nil
 	}
@@ -99,14 +104,17 @@ func runSyncIgnore(store *syncing.Store, args []string, stdout, stderr io.Writer
 	}
 	if !synced {
 		u.Hint("run `birdcp sync " + syncing.Quote(dir) + " <device>:` to sync the folder")
-	} else if problem, hint, ok := splitHint(store.CheckService()); ok {
+	} else if folder.Mode == syncing.ReceiveOnly {
+		u.Hint("it only receives: run `birdcp sync ignore` on " + folder.Peers[0].Device + " to leave files out on every device")
+	}
+	if problem, hint, ok := splitHint(store.CheckService()); synced && ok {
 		u.Warn(problem)
 		u.Hint(hint)
 	}
 	return nil
 }
 
-func printIgnore(u *ui.UI, dir string, rules syncing.Ignore) {
+func printIgnore(u *ui.UI, dir, where string, rules syncing.Ignore) {
 	folder := u.Bold(ui.Clean(shortDir(dir)))
 	if len(rules.Patterns) == 0 {
 		u.Line("Nothing is left out of ", folder, ".")
@@ -114,7 +122,7 @@ func printIgnore(u *ui.UI, dir string, rules syncing.Ignore) {
 			u.Hint("run `birdcp sync ignore " + syncing.Quote(dir) + " <pattern>`, for example with node_modules or '*.log'")
 		}
 	} else {
-		u.Line("Left out of ", folder, ", on every device:")
+		u.Line("Left out of ", folder, ", "+where+":")
 		for _, p := range rules.Patterns {
 			u.Line("  ", ui.Clean(p))
 		}

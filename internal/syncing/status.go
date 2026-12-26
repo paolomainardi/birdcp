@@ -2,6 +2,7 @@ package syncing
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"fmt"
@@ -51,13 +52,17 @@ type Status struct {
 	ID     string `json:"id"`
 	Folder string `json:"folder"`
 	Device string `json:"device"`
+	Mode   Mode   `json:"mode"`
 	State  Phase  `json:"state"`
 	// Percent is how much both devices have, while syncing.
 	Percent int `json:"percent"`
 	// Left is how many bytes still have to move.
-	Left     int64         `json:"left"`
-	Files    int           `json:"files"`
-	Size     int64         `json:"size"`
+	Left  int64 `json:"left"`
+	Files int   `json:"files"`
+	Size  int64 `json:"size"`
+	// Changed is how many files of a one-way folder were changed on the device
+	// that receives it.
+	Changed  int           `json:"changed,omitzero"`
 	Problems []FileProblem `json:"problems,omitempty"`
 	// Fix is the next step, when the user has to do something.
 	Fix string `json:"fix,omitempty"`
@@ -82,7 +87,7 @@ func (s *Store) Scan(ctx context.Context, id string) error {
 }
 
 // AskDevice asks a device where a folder stands there.
-type AskDevice func(ctx context.Context, device, id string) (string, error)
+type AskDevice func(ctx context.Context, device, id string) (Answer, error)
 
 // Status looks at the folders with every device they sync with. keep chooses
 // which ones, and nil means all. problem stops all folders on this device.
@@ -94,7 +99,7 @@ func (s *Store) Status(ctx context.Context, ask AskDevice, keep func(Status) boo
 	var ids []string
 	for _, f := range st.Folders {
 		for _, p := range f.Peers {
-			row := Status{ID: f.ID, Folder: f.Path, Device: p.Device}
+			row := Status{ID: f.ID, Folder: f.Path, Device: p.Device, Mode: cmp.Or(f.Mode, TwoWay)}
 			if keep == nil || keep(row) {
 				rows, ids = append(rows, row), append(ids, p.SyncthingID)
 			}
@@ -141,10 +146,13 @@ func (a *api) fill(ctx context.Context, row *Status, syncthingID string, connect
 		NeedBytes   int64  `json:"needBytes"`
 		NeedItems   int    `json:"needTotalItems"`
 		PullErrors  int    `json:"pullErrors"`
+		Sequence    int64  `json:"sequence"`
+		changedHere
 	}
 	folder := url.Values{"folder": {row.ID}}
 	errHere := a.get(ctx, "/rest/db/status", folder, &here)
 	row.Files, row.Size = here.GlobalFiles, here.GlobalBytes
+	row.Changed = here.count()
 
 	if here.Error != "" {
 		reason, fix := explain(here.Error, row.Folder)
@@ -165,16 +173,23 @@ func (a *api) fill(ctx context.Context, row *Status, syncthingID string, connect
 	if errHere != nil || errThere != nil || !connected || there.RemoteState != "valid" {
 		// Syncthing cannot tell a device that is off from one whose user did
 		// not accept. birdcp on the other device can.
-		state, err := ask(ctx, row.Device, row.ID)
+		answer, err := ask(ctx, row.Device, row.ID)
 		switch {
 		case err != nil:
 			row.State = Offline
-		case state == Waiting:
+		case answer.State == Waiting:
 			row.State, row.Fix = Asked, "on "+row.Device+", run `birdcp sync accept`"
-		case state == Accepted:
+		case answer.State == Accepted:
 			row.State = Starting
 		default:
-			row.State, row.Fix = NotShared, "run `birdcp sync stop "+Quote(row.Folder)+"`, or ask again with `birdcp sync "+Quote(row.Folder)+" "+row.Device+":`"
+			again := "ask again with `birdcp sync " + Quote(row.Folder) + " " + row.Device + ":`"
+			switch row.Mode {
+			case SendOnly:
+				again = "ask again with `birdcp sync -one-way " + Quote(row.Folder) + " " + row.Device + ":`"
+			case ReceiveOnly:
+				again = "send it again from " + row.Device
+			}
+			row.State, row.Fix = NotShared, "run `birdcp sync stop "+Quote(row.Folder)+"`, or "+again
 		}
 		return
 	}
@@ -193,6 +208,14 @@ func (a *api) fill(ctx context.Context, row *Status, syncthingID string, connect
 		if len(row.Problems) > 0 {
 			row.State = Problem
 			return
+		}
+	}
+	if row.Mode == SendOnly {
+		// Syncthing counts a file changed there as missing, for ever. birdcp there
+		// knows whether everything arrived.
+		if answer, err := ask(ctx, row.Device, row.ID); err == nil && here.Sequence > 0 && answer.Received >= here.Sequence {
+			row.Changed = answer.Changed
+			there.NeedItems, there.NeedDeletes, there.NeedBytes = 0, 0, 0
 		}
 	}
 	row.Left = here.NeedBytes + there.NeedBytes

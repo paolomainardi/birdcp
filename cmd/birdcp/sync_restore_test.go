@@ -63,7 +63,7 @@ func TestChooseVersion(t *testing.T) {
 		{"", "", two}, // the end of the input restores nothing
 		{"y\n", "new", two[:1]},
 	} {
-		got, err := chooseVersion(t.Context(), ui.New(io.Discard), bufio.NewReader(strings.NewReader(c.answer)), c.list)
+		got, err := chooseVersion(t.Context(), ui.New(io.Discard), bufio.NewReader(strings.NewReader(c.answer)), syncing.Kept{Versions: c.list})
 		if err != nil || got != c.want {
 			t.Errorf("%q: %q, %v", c.answer, got, err)
 		}
