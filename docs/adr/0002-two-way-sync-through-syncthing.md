@@ -37,11 +37,13 @@ The birdcp service starts Syncthing with its own identity and settings, apart fr
 
 A device asks for a sync with a single request to the other device's birdcp, under the rules of [ADR 1](0001-trust-the-users-own-devices.md). The request carries the folder's name and size and the sender's Syncthing ID, and the answer carries the receiver's. Accepting is then a local step on the receiving device, which can happen while the other one is offline. The same request can be sent again without effect.
 
+Both devices need Syncthing before a request is made. When one of them misses it, nothing is saved on either side, and the user learns which device it is and how to install it there.
+
 Nothing syncs until the user accepts on the receiving device, which also chooses the folder. birdcp never mixes a shared folder with existing files unless the user confirms it.
 
 Files that the other device deletes or replaces are kept for 30 days. When both devices change a file, both versions stay.
 
-The command line is the primary interface, and every action is available there. A desktop notification only says that a request arrived and which command answers it. The user meets folders and devices, never Syncthing's own terms, and every state that needs the user says what to do next.
+The command line is the primary interface, and every action is available there. AI agents and scripts use the same commands: none of them waits for an answer without a terminal, and the state is also available as structured data. A desktop notification only says that a request arrived and which command answers it. The user meets folders and devices, never Syncthing's own terms, and every state that needs the user says what to do next.
 
 Plain copies keep their promises. They never write into a folder because it is synced.
 
