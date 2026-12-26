@@ -175,9 +175,36 @@ func candidates(args []string, list func() []devices.Device) []string {
 	case !isCopy && syncCommand == "":
 		return nil
 	}
-	var out []string
-	if positional > 0 {
-		out = deviceCandidates(list(), ":")
+	if positional == 0 {
+		return []string{completeFiles}
+	}
+	if isCopy {
+		return targetCandidates(words, list())
+	}
+	return append(deviceCandidates(list(), ":"), completeFiles)
+}
+
+// targetCandidates offers the devices that are not in words yet. After the
+// first one, only devices can follow.
+func targetCandidates(words []string, list []devices.Device) []string {
+	var used []string
+	for _, word := range words {
+		if word == ":" && len(used) > 0 { // bash splits "desktop:" in two
+			used[len(used)-1] += word
+			continue
+		}
+		used = append(used, word)
+	}
+	out := deviceCandidates(list, ":")
+	if !namedAll(list) {
+		out = append(out, allDevices+":\tevery other device that is ready")
+	}
+	out = slices.DeleteFunc(out, func(c string) bool {
+		name, _, _ := strings.Cut(c, "\t")
+		return slices.Contains(used, name)
+	})
+	if slices.ContainsFunc(used, isTarget) {
+		return out
 	}
 	return append(out, completeFiles)
 }

@@ -75,7 +75,7 @@ func runHistory(args []string, stdout, stderr io.Writer) error {
 	if *opts.json {
 		out := make([]historyJSON, len(list))
 		for i, e := range list {
-			out[i] = historyJSON{e, exists(e)}
+			out[i] = historyJSON{e, stillThere(e)}
 		}
 		if err := json.MarshalWrite(stdout, out, jsontext.WithIndent("  ")); err != nil {
 			return err
@@ -101,7 +101,7 @@ func runHistory(args []string, stdout, stderr io.Writer) error {
 	return nil
 }
 
-func exists(e history.Entry) bool {
+func stillThere(e history.Entry) bool {
 	_, err := os.Lstat(e.Path)
 	return err == nil || errors.Is(err, os.ErrPermission)
 }
@@ -136,7 +136,7 @@ func printHistory(u *ui.UI, list []history.Entry, now time.Time) {
 			about += "  in " + ui.Clean(shortDir(d))
 		}
 		shown := ui.Pad(r.name, name)
-		if e.Path == "" || exists(e) {
+		if e.Path == "" || stillThere(e) {
 			shown = u.Bold(shown)
 		} else {
 			shown = u.Dim(shown)

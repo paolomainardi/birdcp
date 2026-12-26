@@ -29,7 +29,7 @@ func runClip(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	out, errOut := ui.New(stdout), ui.New(stderr)
 	switch {
 	case len(args) > 1:
-		printError(errOut, errors.New("`birdcp clip` sends the clipboard, so it takes only a device: run `birdcp <file> <device>:` to send a file"))
+		printError(errOut, errors.New("`birdcp clip` sends the clipboard to one device: run `birdcp clip <device>:`, or `birdcp <file> <device>:` to send a file"))
 		return errUsage
 	case !ok:
 		printError(errOut, fmt.Errorf("the device needs a \":\" at the end: run `birdcp clip %s:`", device))

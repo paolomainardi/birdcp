@@ -31,6 +31,17 @@ import (
 // ErrIsDir means File was given a directory.
 var ErrIsDir = errors.New("is a directory: add -r to send it")
 
+// The other device cannot be reached at all, whatever the file is.
+var (
+	errNotRunning = errors.New("birdcp is not running on the other device: run `birdcp service install` there")
+	errNoAnswer   = errors.New("the other device does not answer: check that it is on, and that a NetBird access policy allows the birdcp port")
+)
+
+// Unreachable reports that another file would fail in the same way.
+func Unreachable(err error) bool {
+	return errors.Is(err, errNotRunning) || errors.Is(err, errNoAnswer)
+}
+
 // Client sends files to one receiver.
 type Client struct {
 	base string
@@ -395,11 +406,11 @@ func explain(err error) error {
 	dialing := isNet && oe.Op == "dial"
 	switch {
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return errors.New("birdcp is not running on the other device: run `birdcp service install` there")
+		return errNotRunning
 	case dialing && errors.Is(err, syscall.EADDRNOTAVAIL), errors.Is(err, bind.ErrNoInterface):
 		return netbird.ErrNotConnected
 	case dialing && oe.Timeout(), errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTDOWN):
-		return errors.New("the other device does not answer: check that it is on, and that a NetBird access policy allows the birdcp port")
+		return errNoAnswer
 	}
 	return err
 }
