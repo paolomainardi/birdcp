@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/paolomainardi/birdcp/internal/bind"
 	"github.com/paolomainardi/birdcp/internal/devices"
 	"github.com/paolomainardi/birdcp/internal/filemenu"
 	"github.com/paolomainardi/birdcp/internal/inbox"
@@ -688,7 +689,7 @@ func serve(ctx context.Context, srv *receive.Server, port uint16, dir string, lo
 		addr, err := localAddr(ctx)
 		if err == nil {
 			var l net.Listener
-			l, err = new(net.ListenConfig).Listen(ctx, "tcp", netip.AddrPortFrom(addr, port).String())
+			l, err = (&net.ListenConfig{Control: bind.To(addr)}).Listen(ctx, "tcp", netip.AddrPortFrom(addr, port).String())
 			if err == nil {
 				lastErr = ""
 				log.Info("ready to receive", "address", l.Addr().String(), "inbox", dir)

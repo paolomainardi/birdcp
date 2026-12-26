@@ -33,7 +33,7 @@ A device can be asleep or offline at any moment of the setup. A pairing that nee
 
 We will use Syncthing as the sync engine, as a separate program that birdcp runs and configures. We will not write our own engine, and we will not link Syncthing's code into birdcp.
 
-The birdcp service starts Syncthing with its own identity and settings, apart from any Syncthing the user already runs. birdcp keeps the list of synced folders and derives the whole Syncthing configuration from it. Syncthing connects to the NetBird addresses of the user's devices only, on a port of its own. Its public discovery, relays, usage reports and self-upgrades are off.
+The birdcp service starts Syncthing with its own identity and settings, apart from any Syncthing the user already runs. birdcp keeps the list of synced folders and derives the whole Syncthing configuration from it. Syncthing connects to the NetBird addresses of the user's devices only, on a port of its own. Its public discovery, relays, usage reports and self-upgrades are off. It encrypts its own traffic and checks the identity of each device, so it does not depend on the NetBird interface for either.
 
 A device asks for a sync with a single request to the other device's birdcp, under the rules of [ADR 1](0001-trust-the-users-own-devices.md). The request carries the folder's name and size and the sender's Syncthing ID, and the answer carries the receiver's. Accepting is then a local step on the receiving device, which can happen while the other one is offline. The same request can be sent again without effect.
 
