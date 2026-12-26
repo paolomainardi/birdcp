@@ -74,6 +74,9 @@ func candidates(args []string, list func() []devices.Device) []string {
 	switch command {
 	case "devices", "peers":
 		portFlag(fs)
+	case "status":
+		portFlag(fs)
+		fs.Bool("json", false, "print the state as JSON, for scripts and agents")
 	case "receive":
 		_, _ = receiveFlags(fs)
 	case "login":

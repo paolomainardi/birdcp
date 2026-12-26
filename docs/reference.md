@@ -15,6 +15,7 @@
 | ------------------------------------ | ----------------------------------------------------------------- |
 | `birdcp <file>... <device>:`         | Sends files. Add `-r` for folders                                 |
 | `birdcp sync`                        | Shows the folders in sync. [All the sync commands](sync.md)       |
+| `birdcp status`                      | Says whether this device is signed in and ready, and what is missing |
 | `birdcp devices`                     | Lists your devices and which are ready                            |
 | `birdcp login`                       | Signs in and saves the list of your devices                       |
 | `birdcp service install\|uninstall`  | Starts or removes the background service and the right-click menu |
@@ -25,6 +26,8 @@
 A device can be its full name, a part that matches only one device, or its NetBird address.
 
 In a script, the output is plain text. The exit code is `0` when everything arrived, `1` when something failed and `2` when the command was wrong.
+
+`birdcp status` ends with `0` when the device is ready and `1` when something is missing. With `-json`, `fixes` lists the next steps.
 
 ## Options
 

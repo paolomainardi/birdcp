@@ -124,7 +124,7 @@ func (s *Snapshot) Find(name string) []Device {
 // Verify checks that a device from the snapshot is the same device the live
 // NetBird status reports at that address, on the same network.
 func (s *Snapshot) Verify(st *netbird.Status, d Device) error {
-	if !sameURL(st.Management.URL, s.ManagementURL) {
+	if !s.SameNetwork(st) {
 		return fmt.Errorf("this device is now on another NetBird network (%s): run `birdcp login`", st.Management.URL)
 	}
 	// Without it, the client does not learn that a device was removed.
@@ -139,6 +139,11 @@ func (s *Snapshot) Verify(st *netbird.Status, d Device) error {
 		return fmt.Errorf("%s is now %q in NetBird: run `birdcp login`", d.IP, p.Label())
 	}
 	return nil
+}
+
+// SameNetwork reports whether NetBird is on the network of the snapshot.
+func (s *Snapshot) SameNetwork(st *netbird.Status) bool {
+	return sameURL(st.Management.URL, s.ManagementURL)
 }
 
 func sameURL(a, b string) bool {

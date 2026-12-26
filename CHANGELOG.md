@@ -7,6 +7,11 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 ### Added
 
 - `birdcp sync <folder> <device>:` keeps a folder the same on two devices, in both directions, after you accept it on the other one with `birdcp sync accept`. It needs [Syncthing](https://syncthing.net) on both devices.
+- `birdcp status` says whether this device is signed in and ready, and what to do when it is not.
+
+### Changed
+
+- `birdcp login` says when you are already signed in, and what happens when you stop it.
 
 ### Fixed
 

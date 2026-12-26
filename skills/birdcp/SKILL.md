@@ -57,6 +57,8 @@ birdcp sync stop ~/notes                           # the files stay on both devi
 
 ## Set up
 
+Run `birdcp status` first. Exit code `0` means that this device is signed in and ready, so skip the rest of this section. Otherwise it says what is missing, and `birdcp status -json` has the next steps in `fixes`.
+
 Each device needs both steps, once:
 
 ```sh

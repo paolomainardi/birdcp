@@ -41,6 +41,7 @@ var version = ""
 type commandHelp struct{ name, args, text string }
 
 var commandList = []commandHelp{
+	{"status", "", "say whether this device is signed in and ready"},
 	{"devices", "", "list your devices and which are ready"},
 	{"login", "", "sign in and save the list of your devices"},
 	{"sync", "<folder> <device>:", "keep a folder the same on another device"},
@@ -84,6 +85,9 @@ var (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.Cause(ctx))) {
+		err = errors.New("stopped")
+	}
 	stop()
 	switch {
 	case err == nil, errors.Is(err, flag.ErrHelp):
@@ -100,22 +104,30 @@ func main() {
 // printError shows an error. The text after ": run" or ": see" is the way out,
 // so it gets its own line.
 func printError(u *ui.UI, err error) {
+	problem, hint, ok := splitHint(err)
+	u.Fail(problem)
+	if ok {
+		u.Hint(hint)
+	}
+}
+
+// splitHint separates a problem from the way out.
+func splitHint(err error) (problem, hint string, ok bool) {
+	if err == nil {
+		return "", "", false
+	}
 	var known interface{ Hint() (problem, hint string) }
 	if errors.As(err, &known) {
-		problem, hint := known.Hint()
-		u.Fail(problem)
-		u.Hint(hint)
-		return
+		problem, hint = known.Hint()
+		return problem, hint, true
 	}
 	text := err.Error()
 	for _, sep := range []string{": run ", ": see "} {
 		if problem, hint, ok := strings.CutLast(text, sep); ok {
-			u.Fail(problem)
-			u.Hint(strings.TrimPrefix(sep, ": ") + hint)
-			return
+			return problem, strings.TrimPrefix(sep, ": ") + hint, true
 		}
 	}
-	u.Fail(text)
+	return text, "", false
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -146,6 +158,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runLogin(ctx, args, stdout, stderr)
 	case "devices", "peers":
 		return runDevices(ctx, args, stdout, stderr)
+	case "status":
+		return runStatus(ctx, args, stdout, stderr)
 	case "receive":
 		return runReceive(ctx, args, stderr)
 	case "service":
@@ -258,6 +272,11 @@ func runLogin(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		return err
 	}
 	u := ui.New(stdout)
+	before, _ := loadSnapshot()
+	if before != nil {
+		u.Line("You are signed in as ", u.Bold(ui.Clean(before.Owner)), ". Signing in again updates the list of your devices.")
+		u.Line()
+	}
 	stop := func() {}
 	snap, err := login.Run(ctx, st, login.Options{
 		Issuer:   *issuer,
@@ -274,6 +293,9 @@ func runLogin(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		},
 	})
 	stop()
+	if ctx.Err() != nil {
+		return stoppedLogin(before)
+	}
 	if err != nil {
 		return err
 	}
