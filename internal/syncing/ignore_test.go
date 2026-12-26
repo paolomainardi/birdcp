@@ -110,7 +110,7 @@ func TestIgnoreFolder(t *testing.T) {
 			t.Errorf("%s: %v, %v", name, synced, err)
 		}
 	}
-	if _, _, err := s.IgnoreFolder(inner); err == nil || !strings.Contains(err.Error(), "run `birdcp sync ignore "+work) {
+	if _, _, err := s.IgnoreFolder(inner); err == nil || !strings.Contains(err.Error(), "/work <pattern>`") {
 		t.Errorf("inside: %v", err)
 	}
 }
