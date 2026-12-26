@@ -3,6 +3,7 @@
 - [Commands](#commands)
 - [Options](#options)
 - [Where files land](#where-files-land)
+- [History](#history)
 - [Notifications](#notifications)
 - [The right-click menu](#the-right-click-menu)
 - [Install without Homebrew](#install-without-homebrew)
@@ -15,6 +16,7 @@
 | Command                              | What it does                                                      |
 | ------------------------------------ | ----------------------------------------------------------------- |
 | `birdcp <file>... <device>:`         | Sends files. Add `-r` for folders                                 |
+| `birdcp history [<device>:]`         | Shows [what this device received](#history), from one device or from all |
 | `birdcp sync list`                   | Shows the folders in sync. [All the sync commands](sync.md)       |
 | `birdcp status`                      | Says whether this device is signed in and ready, and what is missing |
 | `birdcp devices`                     | Lists your devices and which are ready                            |
@@ -58,6 +60,19 @@ When you repeat a copy that stopped halfway:
 | A file over about 1 MB | It continues from where it stopped, for up to 7 days                |
 | A smaller file         | It starts again                                                     |
 | A folder               | It starts again in a new folder, and you can delete the partial one |
+
+## History
+
+`birdcp history` shows the last 20 files and folders that arrived, the newest first. It says when a file is not there any more.
+
+| Option        | What it does                                      |
+| ------------- | ------------------------------------------------- |
+| `-n <number>` | Shows more or fewer, `0` for all                  |
+| `-json`       | Prints the list as JSON, with the path of each file |
+
+The list is in `history.jsonl`, in the birdcp configuration directory. It stays on this device, and the oldest entries go away before it reaches about 1 MB.
+
+To send a file that is called `history`, write `./history`.
 
 ## Notifications
 
