@@ -30,6 +30,8 @@ type Folder struct {
 	ID    string `json:"id"`
 	Path  string `json:"path"`
 	Peers []Peer `json:"peers"`
+	// Paused stops the sync until the user resumes it.
+	Paused bool `json:"paused,omitzero"`
 }
 
 // Name is how the user knows the folder.
@@ -55,6 +57,9 @@ type State struct {
 	Folders  []Folder  `json:"folders"`
 	Requests []Request `json:"requests"`
 	Identity Identity  `json:"identity,omitzero"`
+	// Limit is how many bytes per second sync sends at most, and receives at
+	// most. 0 means no limit.
+	Limit int64 `json:"limit,omitzero"`
 }
 
 // Identity is what `syncthing generate` made for birdcp's own Syncthing.

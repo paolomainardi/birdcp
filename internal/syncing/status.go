@@ -32,6 +32,10 @@ const (
 	NotShared Phase = "not-shared"
 	// Starting means the devices know each other and are connecting.
 	Starting Phase = "starting"
+	// Paused means the user paused the folder on this device.
+	Paused Phase = "paused"
+	// PausedThere means the user paused it on the other device.
+	PausedThere Phase = "paused-there"
 	// Problem means some files, or the whole folder, cannot sync.
 	Problem Phase = "problem"
 )
@@ -57,6 +61,11 @@ type Status struct {
 	Problems []FileProblem `json:"problems,omitempty"`
 	// Fix is the next step, when the user has to do something.
 	Fix string `json:"fix,omitempty"`
+	// Conflicts is how many files both devices changed. ConflictsPartial means
+	// that not every file was looked at. Only the list looks for them.
+	Conflicts        int    `json:"conflicts"`
+	ConflictsPartial bool   `json:"conflictsPartial,omitzero"`
+	ConflictsFix     string `json:"conflictsFix,omitempty"`
 }
 
 // Scan makes Syncthing look at a folder now, and waits for it. Without it, a
@@ -107,8 +116,17 @@ func (s *Store) Status(ctx context.Context, ask AskDevice, keep func(Status) boo
 	// It fails while Syncthing starts. Then nothing is connected yet.
 	_ = api.get(ctx, "/rest/system/connections", nil, &conns)
 	var wg sync.WaitGroup
+	paused := api.paused(ctx, st)
 	for i, id := range ids {
+		if paused[rows[i].ID] { // Syncthing knows nothing more about it
+			rows[i].State, rows[i].Fix = Paused, "run `birdcp sync resume "+Quote(rows[i].Folder)+"`"
+			continue
+		}
 		wg.Go(func() { api.fill(ctx, &rows[i], id, conns.Connections[id].Connected, ask) })
+	}
+	wg.Wait()
+	for i := range rows {
+		wg.Go(func() { rows[i].addIgnores(ctx, problem == nil) })
 	}
 	wg.Wait()
 	return rows, problem, nil
@@ -140,6 +158,10 @@ func (a *api) fill(ctx context.Context, row *Status, syncthingID string, connect
 		NeedDeletes int    `json:"needDeletes"`
 	}
 	errThere := a.get(ctx, "/rest/db/completion", url.Values{"folder": {row.ID}, "device": {syncthingID}}, &there)
+	if connected && there.RemoteState == "paused" {
+		row.State, row.Fix = PausedThere, "on "+row.Device+", run `birdcp sync resume <folder>`"
+		return
+	}
 	if errHere != nil || errThere != nil || !connected || there.RemoteState != "valid" {
 		// Syncthing cannot tell a device that is off from one whose user did
 		// not accept. birdcp on the other device can.
@@ -196,6 +218,8 @@ func explain(reason, folder string) (text, fix string) {
 	case has("path missing", "marker missing"):
 		return "the folder is not there, so nothing is synced or deleted",
 			"bring it back, or run `birdcp sync stop " + Quote(folder) + "` if you removed it on purpose"
+	case has("contains ignored files"):
+		return "it was deleted on the other device, but still has files here that do not sync: delete it here too, after you move the files you need", ""
 	case has("no space left", "insufficient space"):
 		return "the disk is full", "free some space"
 	case has("permission denied", "operation not permitted"):
@@ -266,5 +290,6 @@ func (a *api) do(ctx context.Context, method, path string, query url.Values, in,
 	if out == nil {
 		return nil
 	}
-	return json.UnmarshalRead(io.LimitReader(resp.Body, 16<<20), out)
+	// A folder with very many old versions has a long answer.
+	return json.UnmarshalRead(io.LimitReader(resp.Body, 256<<20), out)
 }

@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"syscall"
 	"time"
 )
 
@@ -184,24 +183,16 @@ func (s *Store) Stop(ctx context.Context, id, device string) error {
 	if f, ok := st.Folder(id); ok {
 		want = len(f.Peers) + 1
 	}
-	api := s.api(st.Identity.APIKey)
-	defer api.http.CloseIdleConnections()
-	for end := time.Now().Add(stopNoticed); ; {
+	known, err := s.noticed(ctx, func(a *api) (bool, error) {
 		var folders []folderXML
-		if err := api.get(ctx, "/rest/config/folders", nil, &folders); errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, fs.ErrNotExist) {
-			return nil // Syncthing does not run
-		} else if err != nil {
-			folders = []folderXML{{ID: id}} // not known: ask again
-		}
+		err := a.get(ctx, "/rest/config/folders", nil, &folders)
 		i := slices.IndexFunc(folders, func(f folderXML) bool { return f.ID == id })
-		if ctx.Err() == nil && (i < 0 || len(folders[i].Devices) > 0 && len(folders[i].Devices) <= want) {
-			return nil
-		}
-		if time.Now().After(end) || ctx.Err() != nil {
-			return errors.New("the folder can still sync for a moment, do not delete files yet: run `birdcp service install` to be sure")
-		}
-		time.Sleep(200 * time.Millisecond)
+		return i < 0 || len(folders[i].Devices) > 0 && len(folders[i].Devices) <= want, err
+	})
+	if err == nil && !known {
+		err = errors.New("the folder can still sync for a moment, do not delete files yet: run `birdcp service install` to be sure")
 	}
+	return err
 }
 
 const stopNoticed = 15 * time.Second
@@ -359,12 +350,22 @@ func HasFiles(dir string) (bool, error) {
 		return false, nil
 	}
 	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
-		return !slices.Contains([]string{marker, versions, ".DS_Store"}, e.Name())
+		return !slices.Contains([]string{marker, versions, ownIgnores, ".DS_Store"}, e.Name())
 	}), err
 }
 
-// Contents counts the files Syncthing would send.
+// Contents counts the files Syncthing would send. It fails when a line of
+// IgnoreFile cannot be used, because the files it means would be sent.
 func Contents(ctx context.Context, dir string) (files int, size int64, err error) {
+	rules, err := ReadIgnore(dir)
+	if err != nil {
+		return 0, 0, err
+	}
+	if len(rules.Bad) > 0 {
+		p := rules.Problems()[0]
+		return 0, 0, fmt.Errorf("%s, %s: %s", p.File, p.Reason, rules.Fix(dir))
+	}
+	ignored := rules.match()
 	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		switch {
 		case ctx.Err() != nil:
@@ -376,7 +377,14 @@ func Contents(ctx context.Context, dir string) (files int, size int64, err error
 			return nil // Syncthing reports it later
 		case d.IsDir() && (d.Name() == marker || d.Name() == versions):
 			return fs.SkipDir
-		case !d.Type().IsRegular():
+		}
+		rel, err := filepath.Rel(dir, path)
+		switch {
+		case err != nil:
+			return err
+		case ignored(rel) && d.IsDir():
+			return fs.SkipDir
+		case ignored(rel), rel == ownIgnores, !d.Type().IsRegular():
 			return nil
 		}
 		if info, err := d.Info(); err == nil {
