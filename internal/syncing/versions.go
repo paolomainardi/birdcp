@@ -35,6 +35,8 @@ type Kept struct {
 	// Name is the path below the folder, with "/".
 	Name     string
 	Versions []Version
+	// Copies are the paths of its conflict copies with old versions.
+	Copies []string
 }
 
 // Path is where the file is, or was.
@@ -53,8 +55,8 @@ func (s *Store) Versions(ctx context.Context, f Folder) ([]Kept, error) {
 	if err := s.CheckService(); err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(filepath.Join(f.Path, marker)); err != nil {
-		return nil, fmt.Errorf("%s is not there now: bring it back first", f.Path)
+	if err := f.check(); err != nil {
+		return nil, err
 	}
 	st, err := s.Load()
 	if err != nil {
@@ -88,6 +90,15 @@ func (s *Store) Versions(ctx context.Context, f Folder) ([]Kept, error) {
 	}
 	SortKept(out)
 	return out, nil
+}
+
+// check refuses a folder that is not there. Something else can be in its place
+// while a disk is not connected.
+func (f Folder) check() error {
+	if _, err := os.Stat(filepath.Join(f.Path, marker)); err != nil {
+		return fmt.Errorf("%s is not there now: bring it back first", f.Path)
+	}
+	return nil
 }
 
 // SortKept puts the file replaced last first.
@@ -293,7 +304,7 @@ func realParent(path string) string {
 func ValidPath(name string) bool {
 	first, _, _ := strings.Cut(name, "/")
 	return name != "." && len(name) <= 4096 && filepath.IsLocal(name) && path.Clean(name) == name &&
-		utf8.ValidString(name) && !strings.ContainsRune(name, 0) && first != versions && first != marker
+		utf8.ValidString(name) && !strings.ContainsRune(name, 0) && !strings.EqualFold(first, versions) && !strings.EqualFold(first, marker)
 }
 
 // KeptAnswer says when the versions of a file were replaced, the newest first.

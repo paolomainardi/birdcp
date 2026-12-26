@@ -36,6 +36,20 @@ func TestRestoreMistakes(t *testing.T) {
 	}
 }
 
+func TestKeptFile(t *testing.T) {
+	f := syncing.Folder{ID: "1", Path: "/h/notes"}
+	const left = "a.sync-conflict-20261226-101500-ABCDEFG.txt"
+	list := []syncing.Kept{
+		{Folder: f, Name: "a.txt", Versions: []syncing.Version{{ID: "x"}}},
+		{Folder: f, Name: left},
+		{Folder: syncing.Folder{ID: "2"}, Name: left},
+		{Folder: f, Name: "b.txt"},
+	}
+	if k := keptFile(f, "a.txt", list); len(k.Versions) != 1 || !slices.Equal(k.Copies, []string{"/h/notes/" + left}) {
+		t.Errorf("%+v", k)
+	}
+}
+
 func TestChooseVersion(t *testing.T) {
 	two := []syncing.Version{{ID: "new"}, {ID: "old"}}
 	for _, c := range []struct {

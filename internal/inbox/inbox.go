@@ -130,7 +130,7 @@ func (in *Inbox) Mkdir(name string) (string, error) {
 	if strings.Contains(name, "/") {
 		return name, in.root.MkdirAll(name, 0o700)
 	}
-	return firstFree(name, func(candidate string) error { return in.root.Mkdir(candidate, 0o700) })
+	return FirstFree(name, func(candidate string) error { return in.root.Mkdir(candidate, 0o700) })
 }
 
 // reserved recognizes the names of unfinished files. Case is ignored, because
@@ -288,12 +288,12 @@ func receive(f *os.File, file File, r io.Reader) (complete bool, err error) {
 // publish gives the finished file its final name. A hard link fails when the
 // name exists, which makes "never overwrite" safe with parallel transfers.
 func (in *Inbox) publish(partial, name string) (string, error) {
-	return firstFree(name, func(candidate string) error { return in.root.Link(partial, candidate) })
+	return FirstFree(name, func(candidate string) error { return in.root.Link(partial, candidate) })
 }
 
-// firstFree calls create with name, then with numbered names, until one is
+// FirstFree calls create with name, then with numbered names, until one is
 // not taken.
-func firstFree(name string, create func(string) error) (string, error) {
+func FirstFree(name string, create func(string) error) (string, error) {
 	dir, base := path.Split(name)
 	for i := range maxCopies {
 		candidate := dir + numbered(base, i)

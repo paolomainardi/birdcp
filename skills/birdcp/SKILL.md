@@ -63,6 +63,8 @@ birdcp sync ignore ~/project node_modules '*.log'  # leave files out, on every d
 birdcp sync ignore -json ~/project                 # what is left out
 birdcp sync ignore ~/project -remove '*.log'
 birdcp sync stop ~/notes                           # the files stay on both devices
+birdcp sync conflicts -json                        # files that both devices changed
+birdcp sync resolve -keep current ~/notes/todo.txt # or other, or both
 birdcp sync restore -json                          # deleted and replaced files that can come back
 birdcp sync restore -json ~/notes/todo.txt         # the versions of one file
 birdcp sync restore -version <version> ~/notes/todo.txt
@@ -72,6 +74,7 @@ birdcp sync restore -version <version> ~/notes/todo.txt
 - **The user accepts on the other device.** After you ask for a sync, tell them to run `birdcp sync accept` there. The request does not expire, so do not wait for it unless they are doing it now.
 - **Leave files out before the first sync.** For a code folder, propose to leave out what can be built again, such as `node_modules`, and run `ignore` before `sync`. Quote patterns with `*`. `/build` matches only at the top of the folder. `!name`, `[ab]` and `{a,b}` are refused. Files that are already on a device stay there.
 - **Report from the JSON.** `state` is `in-sync`, `syncing`, `waiting` (not accepted yet), `starting`, `offline`, `not-shared` (declined or stopped there) or `problem`. `fix` is the next step and `problems` lists the files. `offline` needs nothing: it goes on when the device is back.
+- **Conflicts.** When `conflicts` in the list is not 0, show the user both versions with `birdcp sync conflicts -json`, and let them choose `current` (the one in use), `other` or `both`. Pass the `file` from `others` to solve only that copy. `resolve` prints the command that brings back what was not kept.
 - **Deleted or replaced files** stay for 30 days on the device that received the change. Read the versions with `-json`, agree on one with the user, then pass its `version`. `others` names the devices that keep more versions, with the command to run there. A restore changes the file on every device, and the file that was there is kept as a version. Folders come back one file at a time. Sync is not a backup.
 
 ## Limits
