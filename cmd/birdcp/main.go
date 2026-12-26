@@ -97,11 +97,18 @@ func main() {
 	}
 }
 
-// printError shows an error. The text after ": run", ": see" or ": on" is the way out,
+// printError shows an error. The text after ": run" or ": see" is the way out,
 // so it gets its own line.
 func printError(u *ui.UI, err error) {
+	var known interface{ Hint() (problem, hint string) }
+	if errors.As(err, &known) {
+		problem, hint := known.Hint()
+		u.Fail(problem)
+		u.Hint(hint)
+		return
+	}
 	text := err.Error()
-	for _, sep := range []string{": run ", ": see ", ": on "} {
+	for _, sep := range []string{": run ", ": see "} {
 		if problem, hint, ok := strings.CutLast(text, sep); ok {
 			u.Fail(problem)
 			u.Hint(strings.TrimPrefix(sep, ": ") + hint)
@@ -124,8 +131,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		runMenuSend(ctx, args[1:])
 		return nil
 	}
-	// A copy of a file called "sync" has only the device after it.
-	if args[0] == "sync" && (len(args) != 2 || !strings.HasSuffix(args[1], ":") || !exists("sync")) {
+	// It also has a device at the end. A file called "sync" is "./sync".
+	if args[0] == "sync" {
 		return runSync(ctx, args[1:], os.Stdin, stdout, stderr)
 	}
 	// A device at the end makes it a copy, even of a file called "devices".
@@ -156,11 +163,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return nil
 	}
 	return runCopy(ctx, all, stdout, stderr)
-}
-
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }
 
 func buildVersion() string {

@@ -80,7 +80,7 @@ func TestAskAndAccept(t *testing.T) {
 	if state, _ := s.StateFor("laptop", r.ID); state != Unknown {
 		t.Fatalf("another device sees %q", state)
 	}
-	f, err := s.Accept(r, filepath.Join(os.Getenv("HOME"), "new", "notes"))
+	f, err := s.Accept(r, filepath.Join(os.Getenv("HOME"), "new", "notes"), false)
 	if err != nil || f.Name() != "notes" {
 		t.Fatalf("%+v, %v", f, err)
 	}
@@ -95,6 +95,47 @@ func TestAskAndAccept(t *testing.T) {
 	}
 	if _, err := os.Stat(f.Path); err != nil {
 		t.Fatalf("the files are gone: %v", err)
+	}
+}
+
+func TestAcceptKeepsFilesApart(t *testing.T) {
+	s := newStore(t)
+	fakeSyncthing(t, "v2.2.0")
+	r := request("work")
+	if _, _, err := s.Ask(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	dir := folder(t, "work")
+	folder(t, "work", ".stfolder") // left by an earlier sync, not a file of the user
+	if HasFiles(dir) {
+		t.Fatal("an empty folder has files")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "mine"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Accept(r, dir, false); !errors.Is(err, ErrHasFiles) {
+		t.Fatalf("err = %v", err)
+	}
+	if st, _ := s.Load(); len(st.Requests) != 1 || len(st.Folders) != 0 {
+		t.Fatalf("changed: %+v", st)
+	}
+	if _, err := s.Accept(r, dir, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLookup(t *testing.T) {
+	newStore(t)
+	st := State{Folders: []Folder{{ID: "1", Path: "/gone/notes"}, {ID: "2", Path: "/a/work"}, {ID: "3", Path: "/b/work"}}}
+	for name, want := range map[string]string{"/gone/notes": "1", "/gone/notes/": "1", "notes": "1", "/b/work": "3"} {
+		if f, err := st.Lookup(name); err != nil || f.ID != want {
+			t.Errorf("%s: %+v, %v", name, f, err)
+		}
+	}
+	for name, want := range map[string]string{"work": "more than one", "other": "not in sync"} {
+		if _, err := st.Lookup(name); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
@@ -202,9 +243,9 @@ func TestRenderLeavesOutUnknownDevices(t *testing.T) {
 		},
 	}
 	local := netip.MustParseAddrPort("100.64.0.1:44145")
-	data, ok, err := s.render(st, []devices.Device{{Name: "macbook", IP: netip.MustParseAddr("100.64.0.2")}}, local, 44145)
-	if err != nil || !ok {
-		t.Fatal(ok, err)
+	data, err := s.render(st, []devices.Device{{Name: "macbook", IP: netip.MustParseAddr("100.64.0.2")}}, local, 44145)
+	if err != nil || data == nil {
+		t.Fatal(data, err)
 	}
 	text := string(data)
 	for _, want := range []string{"tcp://100.64.0.2:44145", "100.64.0.2/32", "tcp://100.64.0.1:44145", "<globalAnnounceEnabled>false", "<relaysEnabled>false"} {
@@ -215,7 +256,7 @@ func TestRenderLeavesOutUnknownDevices(t *testing.T) {
 	if strings.Contains(text, "OLD") || strings.Contains(text, "/h/two") {
 		t.Errorf("a device that is gone still syncs:\n%s", text)
 	}
-	if _, ok, _ := s.render(st, nil, local, 44145); ok {
+	if data, _ := s.render(st, nil, local, 44145); data != nil {
 		t.Error("Syncthing runs with nothing to sync")
 	}
 }
@@ -297,7 +338,7 @@ func TestTwoDevices(t *testing.T) {
 		t.Fatal(err)
 	}
 	status := func(s *Store, other *Store, me string) Status {
-		rows, err := s.Status(ctx, func(_ context.Context, _, id string) (string, error) { return other.StateFor(me, id) })
+		rows, _, err := s.Status(ctx, func(_ context.Context, _, id string) (string, error) { return other.StateFor(me, id) }, nil)
 		if err != nil || len(rows) != 1 {
 			t.Fatalf("status: %+v, %v", rows, err)
 		}
@@ -311,7 +352,7 @@ func TestTwoDevices(t *testing.T) {
 	if _, err := os.Stat(target); err == nil {
 		t.Fatal("something arrived before accepting")
 	}
-	if _, err := b.Accept(r, target); err != nil {
+	if _, err := b.Accept(r, target, false); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "first sync", reads(filepath.Join(target, "a's $x.txt"), "one"))

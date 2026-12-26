@@ -14,8 +14,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode"
-	"unicode/utf8"
+
+	"github.com/paolomainardi/birdcp/internal/devices"
+	"github.com/paolomainardi/birdcp/internal/inbox"
 )
 
 // Peer is another of the user's devices, and its Syncthing.
@@ -45,6 +46,8 @@ type Request struct {
 	From  Peer      `json:"from"`
 	At    time.Time `json:"at"`
 }
+
+func (r Request) is(id, device string) bool { return r.ID == id && r.From.Device == device }
 
 // State is everything birdcp remembers about sync. The configuration of
 // Syncthing is always written from it, never read back.
@@ -91,11 +94,11 @@ type Store struct{ dir string }
 
 // DefaultStore is next to the device list.
 func DefaultStore() (*Store, error) {
-	dir, err := os.UserConfigDir()
+	path, err := devices.DefaultPath()
 	if err != nil {
 		return nil, err
 	}
-	return &Store{filepath.Join(dir, "birdcp")}, nil
+	return &Store{filepath.Dir(path)}, nil
 }
 
 func (s *Store) path() string { return filepath.Join(s.dir, "sync.json") }
@@ -141,7 +144,7 @@ func (s *Store) Update(change func(*State) error) error {
 	if err != nil {
 		return err
 	}
-	return writeFile(s.path(), data)
+	return devices.WriteFile(s.path(), data)
 }
 
 // lock takes a lock that ends with the process at the latest.
@@ -163,20 +166,6 @@ func lock(path string, how int) (unlock func(), err error) {
 	return func() { f.Close() }, nil
 }
 
-// writeFile replaces a file in one step, so a reader never sees half of it.
-func writeFile(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(data)
-	if err := errors.Join(err, tmp.Close()); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
-}
-
 var (
 	syncthingID = regexp.MustCompile(`^[A-Z2-7]{7}(-[A-Z2-7]{7}){7}$`)
 	folderID    = regexp.MustCompile(`^[a-z0-9]{8,64}$`)
@@ -196,10 +185,9 @@ func (r Request) check() error {
 	return nil
 }
 
+// validName is the rule for received files, without hidden ones.
 func validName(name string) bool {
-	return name != "" && len(name) <= 255 && utf8.ValidString(name) &&
-		!strings.HasPrefix(name, ".") && !strings.Contains(name, "/") &&
-		!strings.ContainsFunc(name, unicode.IsControl)
+	return inbox.CheckName(name) == nil && !strings.HasPrefix(name, ".")
 }
 
 // Target is where a request lands when the user names no folder: at the same
@@ -210,4 +198,21 @@ func (r Request) Target(home string) string {
 		return filepath.Join(home, r.Name)
 	}
 	return filepath.Join(home, filepath.FromSlash(r.Dir))
+}
+
+// BelowHome is what Dir holds: the path from the home directory, or "" when
+// the folder is elsewhere.
+func BelowHome(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	if home, err = realPath(home); err != nil {
+		return ""
+	}
+	rel, err := filepath.Rel(home, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return ""
+	}
+	return filepath.ToSlash(rel)
 }

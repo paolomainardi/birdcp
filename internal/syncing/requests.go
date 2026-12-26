@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -83,17 +82,21 @@ func (s *Store) StateFor(device, id string) (string, error) {
 	if f, ok := st.Folder(id); ok && f.Has(device) {
 		return Accepted, nil
 	}
-	if slices.ContainsFunc(st.Requests, func(r Request) bool { return r.ID == id && r.From.Device == device }) {
+	if slices.ContainsFunc(st.Requests, func(r Request) bool { return r.is(id, device) }) {
 		return Waiting, nil
 	}
 	return Unknown, nil
 }
 
-// Accept starts to sync a request into dir, and creates dir when it is missing.
-func (s *Store) Accept(r Request, dir string) (Folder, error) {
+// ErrHasFiles means that a request would be mixed with files that are here.
+var ErrHasFiles = errors.New("the folder already has files")
+
+// Accept starts to sync a request into dir, and creates dir when it is
+// missing. Without merge, it refuses a folder that already has files.
+func (s *Store) Accept(r Request, dir string, merge bool) (Folder, error) {
 	var out Folder
 	err := s.Update(func(st *State) error {
-		i := slices.IndexFunc(st.Requests, func(o Request) bool { return o.ID == r.ID && o.From.Device == r.From.Device })
+		i := slices.IndexFunc(st.Requests, func(o Request) bool { return o.is(r.ID, r.From.Device) })
 		if i < 0 {
 			return errors.New("this request is not there any more: run `birdcp sync` to see the others")
 		}
@@ -109,6 +112,9 @@ func (s *Store) Accept(r Request, dir string) (Folder, error) {
 			if err != nil {
 				return err
 			}
+			if !merge && HasFiles(path) {
+				return ErrHasFiles
+			}
 			out = Folder{ID: r.ID, Path: path, Peers: []Peer{r.From}}
 			st.Folders = append(st.Folders, out)
 		}
@@ -121,7 +127,7 @@ func (s *Store) Accept(r Request, dir string) (Folder, error) {
 // Decline forgets a request.
 func (s *Store) Decline(r Request) error {
 	return s.Update(func(st *State) error {
-		st.Requests = slices.DeleteFunc(st.Requests, func(o Request) bool { return o.ID == r.ID && o.From.Device == r.From.Device })
+		st.Requests = slices.DeleteFunc(st.Requests, func(o Request) bool { return o.is(r.ID, r.From.Device) })
 		return nil
 	})
 }
@@ -164,11 +170,41 @@ func (st State) Find(path string) (Folder, bool) {
 	if err != nil {
 		return Folder{}, false
 	}
-	i := slices.IndexFunc(st.Folders, func(f Folder) bool { return f.Path == resolved })
-	if i < 0 {
+	return st.only(func(f Folder) bool { return f.Path == resolved })
+}
+
+// Lookup returns the folder the user means with a path or a name. The folder
+// itself can be gone.
+func (st State) Lookup(name string) (Folder, error) {
+	if f, ok := st.Find(name); ok {
+		return f, nil
+	}
+	if abs, err := filepath.Abs(name); err == nil {
+		if f, ok := st.only(func(f Folder) bool { return f.Path == abs }); ok {
+			return f, nil
+		}
+	}
+	if f, ok := st.only(func(f Folder) bool { return f.Name() == name }); ok {
+		return f, nil
+	}
+	if slices.ContainsFunc(st.Folders, func(f Folder) bool { return f.Name() == name }) {
+		return Folder{}, fmt.Errorf("more than one folder is called %q: run `birdcp sync` and use the whole path", name)
+	}
+	return Folder{}, fmt.Errorf("%s is not in sync: run `birdcp sync` to see the folders", name)
+}
+
+// only returns the folder that matches, when there is exactly one.
+func (st State) only(match func(Folder) bool) (Folder, bool) {
+	var found []Folder
+	for _, f := range st.Folders {
+		if match(f) {
+			found = append(found, f)
+		}
+	}
+	if len(found) != 1 {
 		return Folder{}, false
 	}
-	return st.Folders[i], true
+	return found[0], true
 }
 
 func realPath(path string) (string, error) {
@@ -227,12 +263,23 @@ func (s *Store) checkFolder(st State, path string) (string, error) {
 // within reports whether path is dir or below it.
 func within(path, dir string) bool {
 	rel, err := filepath.Rel(dir, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // marker is the folder Syncthing puts in every folder it syncs. Without it, it
 // stops, so a disk that is not mounted does not look like deleted files.
-const marker = ".stfolder"
+const (
+	marker   = ".stfolder"
+	versions = ".stversions"
+)
+
+// HasFiles reports whether a folder holds something of the user.
+func HasFiles(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	return err == nil && slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
+		return !slices.Contains([]string{marker, versions, ".DS_Store"}, e.Name())
+	})
+}
 
 // Contents counts the files Syncthing would send.
 func Contents(ctx context.Context, dir string) (files int, size int64, err error) {
@@ -245,7 +292,7 @@ func Contents(ctx context.Context, dir string) (files int, size int64, err error
 				return err
 			}
 			return nil // Syncthing reports it later
-		case d.IsDir() && (d.Name() == marker || d.Name() == ".stversions"):
+		case d.IsDir() && (d.Name() == marker || d.Name() == versions):
 			return fs.SkipDir
 		case !d.Type().IsRegular():
 			return nil

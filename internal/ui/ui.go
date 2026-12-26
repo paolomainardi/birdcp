@@ -27,11 +27,16 @@ type UI struct {
 func New(w io.Writer) *UI {
 	u := &UI{w: w}
 	if f, ok := w.(*os.File); ok && os.Getenv("TERM") != "dumb" {
-		info, err := f.Stat()
-		u.Live = err == nil && info.Mode()&os.ModeCharDevice != 0
+		u.Live = IsTerminal(f)
 	}
 	u.color = u.Live && os.Getenv("NO_COLOR") == ""
 	return u
+}
+
+// IsTerminal reports whether a person is at the other end of f.
+func IsTerminal(f *os.File) bool {
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0 && f.Name() != os.DevNull
 }
 
 func (u *UI) paint(code, s string) string {

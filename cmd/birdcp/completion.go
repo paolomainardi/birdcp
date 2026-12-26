@@ -70,7 +70,7 @@ func candidates(args []string, list func() []devices.Device) []string {
 	}
 	command, words, current := args[0], args[:len(args)-1], args[len(args)-1]
 	fs := newFlags("", io.Discard)
-	isCopy := false
+	isCopy, syncCommand := false, ""
 	switch command {
 	case "devices", "peers":
 		portFlag(fs)
@@ -84,10 +84,18 @@ func candidates(args []string, list func() []devices.Device) []string {
 				"accept\taccept a request", "decline\trefuse a request", "stop\tstop syncing a folder, and keep the files", completeFiles,
 			}
 		}
+		syncCommand = "sync"
 		if len(words) > 1 && slices.Contains([]string{"accept", "decline", "stop"}, words[1]) {
-			return syncCandidates(words[1], words[2:], current)
+			syncCommand, words = words[1], words[1:]
 		}
-		syncFlags(fs)
+		switch syncCommand {
+		case "sync":
+			syncFlags(fs)
+		case "accept":
+			acceptFlags(fs)
+		case "decline":
+			fromFlag(fs)
+		}
 	case "completion":
 		if len(words) == 1 {
 			return shells
@@ -132,6 +140,9 @@ func candidates(args []string, list func() []devices.Device) []string {
 				if slices.Contains([]string{"inbox", "path"}, strings.TrimPrefix(name, "-")) {
 					return []string{completeFiles}
 				}
+				if name == "from" {
+					return deviceCandidates(list(), "")
+				}
 				return nil
 			}
 		}
@@ -139,20 +150,33 @@ func candidates(args []string, list func() []devices.Device) []string {
 	switch {
 	case strings.HasPrefix(current, "-"):
 		return flagCandidates(fs)
-	case !isCopy && command != "sync":
+	case syncCommand == "accept" && positional == 1:
+		return []string{completeFiles} // the folder to use
+	case syncCommand != "" && syncCommand != "sync":
+		if positional > 0 {
+			return nil
+		}
+		return syncCandidates(syncCommand)
+	case !isCopy && syncCommand == "":
 		return nil
 	}
 	var out []string
 	if positional > 0 {
-		for _, d := range list() {
-			out = append(out, d.Name+":\t"+d.OS)
-		}
+		out = deviceCandidates(list(), ":")
 	}
 	return append(out, completeFiles)
 }
 
-// syncCandidates offers the requests and the folders there are.
-func syncCandidates(command string, words []string, current string) []string {
+func deviceCandidates(list []devices.Device, end string) []string {
+	out := make([]string, len(list))
+	for i, d := range list {
+		out[i] = d.Name + end + "\t" + d.OS
+	}
+	return out
+}
+
+// syncCandidates offers the folders to stop, or the requests to answer.
+func syncCandidates(command string) []string {
 	store, err := syncing.DefaultStore()
 	if err != nil {
 		return nil
@@ -162,25 +186,14 @@ func syncCandidates(command string, words []string, current string) []string {
 		return nil
 	}
 	var out []string
-	switch {
-	case command == "stop":
+	if command == "stop" {
 		for _, f := range st.Folders {
 			out = append(out, f.Path+"\tin sync with "+f.Peers[0].Device)
 		}
-	case strings.HasPrefix(current, "-"):
-		fs := newFlags("", io.Discard)
-		if command == "accept" {
-			acceptFlags(fs)
-		} else {
-			fromFlag(fs)
-		}
-		return flagCandidates(fs)
-	case slices.ContainsFunc(words, func(w string) bool { return !strings.HasPrefix(w, "-") }):
-		return []string{completeFiles} // the folder to use
-	default:
-		for _, r := range st.Requests {
-			out = append(out, r.Name+"\tfrom "+r.From.Device)
-		}
+		return out
+	}
+	for _, r := range st.Requests {
+		out = append(out, r.Name+"\tfrom "+r.From.Device)
 	}
 	return out
 }

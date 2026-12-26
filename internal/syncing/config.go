@@ -76,9 +76,9 @@ type optionsXML struct {
 }
 
 // render writes the whole configuration of Syncthing. It leaves out every
-// device that is not in the user's list any more. ok is false when there is
+// device that is not in the user's list any more. It is nil when there is
 // nothing to sync.
-func (s *Store) render(st State, list []devices.Device, local netip.AddrPort, peerPort uint16) (data []byte, ok bool, err error) {
+func (s *Store) render(st State, list []devices.Device, local netip.AddrPort, peerPort uint16) ([]byte, error) {
 	byName := map[string]devices.Device{}
 	for _, d := range list {
 		byName[d.Name] = d
@@ -117,8 +117,10 @@ func (s *Store) render(st State, list []devices.Device, local netip.AddrPort, pe
 			c.Folders = append(c.Folders, out)
 		}
 	}
-	data, err = xml.MarshalIndent(c, "", "  ")
-	return data, len(c.Folders) > 0, err
+	if len(c.Folders) == 0 {
+		return nil, nil
+	}
+	return xml.MarshalIndent(c, "", "  ")
 }
 
 func (s *Store) socket() string { return filepath.Join(s.home(), "api.sock") }

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -59,43 +60,46 @@ type Status struct {
 // AskDevice asks a device where a folder stands there.
 type AskDevice func(ctx context.Context, device, id string) (string, error)
 
-// Status looks at every folder with every device it syncs with.
-func (s *Store) Status(ctx context.Context, ask AskDevice) ([]Status, error) {
+// Status looks at the folders with every device they sync with. keep chooses
+// which ones, and nil means all. problem stops all folders on this device.
+func (s *Store) Status(ctx context.Context, ask AskDevice, keep func(Status) bool) (rows []Status, problem, err error) {
 	st, err := s.Load()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	var ids []string
+	for _, f := range st.Folders {
+		for _, p := range f.Peers {
+			row := Status{ID: f.ID, Folder: f.Path, Device: p.Device}
+			if keep == nil || keep(row) {
+				rows, ids = append(rows, row), append(ids, p.SyncthingID)
+			}
+		}
+	}
+	if len(rows) == 0 {
+		return nil, nil, nil
+	}
+	if _, problem = Installed(ctx); problem == nil {
+		problem = s.CheckService()
 	}
 	api := s.api(st.Identity.APIKey)
 	defer api.http.CloseIdleConnections()
-	// The first question can come while Syncthing still starts.
 	var conns struct {
 		Connections map[string]struct {
 			Connected bool `json:"connected"`
 		} `json:"connections"`
 	}
+	// It fails while Syncthing starts. Then nothing is connected yet.
 	_ = api.get(ctx, "/rest/system/connections", nil, &conns)
-
-	var out []Status
-	for _, f := range st.Folders {
-		for _, p := range f.Peers {
-			out = append(out, Status{ID: f.ID, Folder: f.Path, Device: p.Device})
-		}
-	}
 	var wg sync.WaitGroup
-	i := 0
-	for _, f := range st.Folders {
-		for _, p := range f.Peers {
-			row := &out[i]
-			i++
-			connected := conns.Connections[p.SyncthingID].Connected
-			wg.Go(func() { api.fill(ctx, row, p, connected, ask) })
-		}
+	for i, id := range ids {
+		wg.Go(func() { api.fill(ctx, &rows[i], id, conns.Connections[id].Connected, ask) })
 	}
 	wg.Wait()
-	return out, nil
+	return rows, problem, nil
 }
 
-func (a *api) fill(ctx context.Context, row *Status, p Peer, connected bool, ask AskDevice) {
+func (a *api) fill(ctx context.Context, row *Status, syncthingID string, connected bool, ask AskDevice) {
 	var here struct {
 		State       string `json:"state"`
 		Error       string `json:"error"`
@@ -110,8 +114,8 @@ func (a *api) fill(ctx context.Context, row *Status, p Peer, connected bool, ask
 	row.Files, row.Size = here.GlobalFiles, here.GlobalBytes
 
 	if here.Error != "" {
-		row.State, row.Problems = Problem, []FileProblem{{File: row.Folder, Reason: plainReason(here.Error)}}
-		row.Fix = fixFolder(here.Error, row.Folder)
+		reason, fix := explain(here.Error, row.Folder)
+		row.State, row.Problems, row.Fix = Problem, []FileProblem{{File: row.Folder, Reason: reason}}, fix
 		return
 	}
 	var there struct {
@@ -120,20 +124,20 @@ func (a *api) fill(ctx context.Context, row *Status, p Peer, connected bool, ask
 		NeedItems   int    `json:"needItems"`
 		NeedDeletes int    `json:"needDeletes"`
 	}
-	errThere := a.get(ctx, "/rest/db/completion", url.Values{"folder": {row.ID}, "device": {p.SyncthingID}}, &there)
+	errThere := a.get(ctx, "/rest/db/completion", url.Values{"folder": {row.ID}, "device": {syncthingID}}, &there)
 	if errHere != nil || errThere != nil || !connected || there.RemoteState != "valid" {
 		// Syncthing cannot tell a device that is off from one whose user did
 		// not accept. birdcp on the other device can.
-		state, err := ask(ctx, p.Device, row.ID)
+		state, err := ask(ctx, row.Device, row.ID)
 		switch {
 		case err != nil:
 			row.State = Offline
 		case state == Waiting:
-			row.State, row.Fix = Asked, "on "+p.Device+", run `birdcp sync accept`"
+			row.State, row.Fix = Asked, "on "+row.Device+", run `birdcp sync accept`"
 		case state == Accepted:
 			row.State = Starting
 		default:
-			row.State, row.Fix = NotShared, "run `birdcp sync stop "+Quote(row.Folder)+"`, or ask again with `birdcp sync "+Quote(row.Folder)+" "+p.Device+":`"
+			row.State, row.Fix = NotShared, "run `birdcp sync stop "+Quote(row.Folder)+"`, or ask again with `birdcp sync "+Quote(row.Folder)+" "+row.Device+":`"
 		}
 		return
 	}
@@ -143,7 +147,8 @@ func (a *api) fill(ctx context.Context, row *Status, p Peer, connected bool, ask
 		}
 		_ = a.get(ctx, "/rest/folder/errors", folder, &list)
 		for _, e := range list.Errors {
-			row.Problems = append(row.Problems, FileProblem{File: e.Path, Reason: plainReason(e.Error)})
+			reason, _ := explain(e.Error, row.Folder)
+			row.Problems = append(row.Problems, FileProblem{File: e.Path, Reason: reason})
 		}
 		if len(row.Problems) > 0 {
 			row.State = Problem
@@ -161,29 +166,24 @@ func (a *api) fill(ctx context.Context, row *Status, p Peer, connected bool, ask
 	}
 }
 
-// plainReason says Syncthing's most common errors in words that help.
-func plainReason(reason string) string {
-	switch {
-	case strings.Contains(reason, "uses different upper or lowercase"):
-		return "another file has the same name in upper or lower case: rename one of them"
-	case strings.Contains(reason, "path missing"), strings.Contains(reason, "marker missing"):
-		return "the folder is not there, so nothing is synced or deleted"
-	case strings.Contains(reason, "no space left"), strings.Contains(reason, "insufficient space"):
-		return "the disk is full"
-	case strings.Contains(reason, "permission denied"), strings.Contains(reason, "operation not permitted"):
-		return "birdcp has no permission to write it"
+// explain says Syncthing's most common errors in words that help. fix is the
+// next step when the whole folder is affected.
+func explain(reason, folder string) (text, fix string) {
+	has := func(parts ...string) bool {
+		return slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(reason, p) })
 	}
-	return reason
-}
-
-func fixFolder(reason, folder string) string {
 	switch {
-	case strings.Contains(reason, "marker missing"), strings.Contains(reason, "path missing"):
-		return "bring it back, or run `birdcp sync stop " + Quote(folder) + "` if you removed it on purpose"
-	case strings.Contains(reason, "permission denied"), strings.Contains(reason, "operation not permitted"):
-		return "give birdcp access to the folder"
+	case has("uses different upper or lowercase"):
+		return "another file has the same name in upper or lower case: rename one of them", ""
+	case has("path missing", "marker missing"):
+		return "the folder is not there, so nothing is synced or deleted",
+			"bring it back, or run `birdcp sync stop " + Quote(folder) + "` if you removed it on purpose"
+	case has("no space left", "insufficient space"):
+		return "the disk is full", "free some space"
+	case has("permission denied", "operation not permitted"):
+		return "birdcp has no permission to use it", "give birdcp access to the folder"
 	}
-	return ""
+	return reason, ""
 }
 
 // Quote writes a path so that it can be pasted in a shell.

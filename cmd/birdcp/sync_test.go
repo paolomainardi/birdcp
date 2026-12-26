@@ -129,6 +129,7 @@ func TestCompleteSync(t *testing.T) {
 		"accept\taccept a request":      {"sync", ""},
 		"notes\tfrom desktop":           {"sync", "accept", ""},
 		"/h/work\tin sync with desktop": {"sync", "stop", ""},
+		"desktop\t":                     {"sync", "accept", "-from", ""},
 		"desktop:\t":                    {"sync", "folder", ""},
 		completeFiles:                   {"sync", "accept", "notes", ""},
 	} {

@@ -120,7 +120,7 @@ const maxSyncRequest = 16 << 10
 func (s *Server) askSync(w http.ResponseWriter, r *http.Request, from devices.Device) {
 	var ask syncing.Request
 	if err := json.UnmarshalRead(http.MaxBytesReader(w, r.Body, maxSyncRequest), &ask); err != nil {
-		http.Error(w, "the request is not valid", http.StatusBadRequest)
+		http.Error(w, syncing.ErrInvalid.Error(), http.StatusBadRequest)
 		return
 	}
 	// The connection says who asks, never the request.

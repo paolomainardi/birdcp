@@ -15,10 +15,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/paolomainardi/birdcp/internal/devices"
 	"github.com/paolomainardi/birdcp/internal/receive"
+	"github.com/paolomainardi/birdcp/internal/send"
 	"github.com/paolomainardi/birdcp/internal/syncing"
 	"github.com/paolomainardi/birdcp/internal/ui"
 )
@@ -132,6 +134,10 @@ func startSync(ctx context.Context, store *syncing.Store, folder, device string,
 	if err != nil {
 		return err
 	}
+	// Before the folder is read: this one can be off, or too old.
+	if _, err := client.SyncState(ctx, id); err != nil {
+		return err
+	}
 	out, errOut := ui.New(stdout), ui.New(stderr)
 	stop := func() {}
 	if errOut.Live {
@@ -143,7 +149,7 @@ func startSync(ctx context.Context, store *syncing.Store, folder, device string,
 		return err
 	}
 	answer, err := client.AskSync(ctx, syncing.Request{
-		ID: id, Name: filepath.Base(path), Dir: belowHome(path), Files: files, Size: size,
+		ID: id, Name: filepath.Base(path), Dir: syncing.BelowHome(path), Files: files, Size: size,
 		From: syncing.Peer{SyncthingID: own},
 	})
 	if missing, ok := errors.AsType[*syncing.MissingError](err); ok {
@@ -180,110 +186,118 @@ func startSync(ctx context.Context, store *syncing.Store, folder, device string,
 
 // waitInSync follows one folder until both devices have the same files.
 func waitInSync(ctx context.Context, store *syncing.Store, id, device string, must bool, out, errOut *ui.UI) error {
+	row, problem, err := followSync(ctx, store, id, device, errOut)
+	switch {
+	case ctx.Err() != nil && must:
+		return errors.New("not in sync yet, it goes on in the background: run `birdcp sync` to look")
+	case ctx.Err() != nil:
+		out.Line(out.Text("It goes on in the background. `birdcp sync` shows how far it is."))
+		return nil
+	case err != nil:
+		return err
+	case problem != nil:
+		return problem
+	case row.State == syncing.InSync:
+		out.OK(out.Bold(filepath.Base(row.Folder)) + " is in sync with " + device + out.Dim("    "+contents(row.Files, row.Size)))
+		return nil
+	}
+	printSyncRows(errOut, []syncing.Status{row})
+	return errFailed
+}
+
+// followSync shows what a folder is doing until it is in sync, or until the
+// user has to do something here.
+func followSync(ctx context.Context, store *syncing.Store, id, device string, errOut *ui.UI) (row syncing.Status, problem, err error) {
 	bar := errOut.Bar("Syncing")
 	stopSpin, spinning := func() {}, ""
 	spin := func(text string) {
-		if text != spinning {
-			stopSpin()
-			bar.Clear()
-			stopSpin, spinning = func() {}, text
-			if text != "" && errOut.Live {
-				stopSpin = errOut.Spin(text)
-			}
+		if text == spinning {
+			return
+		}
+		stopSpin()
+		bar.Clear()
+		stopSpin, spinning = func() {}, text
+		if text != "" && errOut.Live {
+			stopSpin = errOut.Spin(text)
 		}
 	}
-	defer func() { spin("") }()
+	defer func() { spin(""); bar.Clear() }()
+	ask := newAsker()
 	for {
-		rows, err := store.Status(ctx, askDevice)
-		if err != nil {
-			return err
+		rows, problem, err := store.Status(ctx, ask.state, func(s syncing.Status) bool { return s.ID == id && s.Device == device })
+		if err != nil || problem != nil || ctx.Err() != nil {
+			return row, problem, err
 		}
-		i := slices.IndexFunc(rows, func(s syncing.Status) bool { return s.ID == id && s.Device == device })
-		if ctx.Err() == nil && i < 0 {
+		if len(rows) == 0 {
+			return row, nil, errors.New("this folder does not sync any more")
+		}
+		row = rows[0]
+		again := time.Second
+		switch row.State {
+		case syncing.InSync, syncing.NotShared, syncing.Problem:
+			return row, nil, nil
+		case syncing.Asked:
+			spin("Waiting for you to accept on " + device + " (Ctrl+C is fine, the request stays)")
+			again = 3 * time.Second
+		case syncing.Offline:
+			spin(device + " is offline. The sync goes on when it is back (Ctrl+C is fine)")
+			again = 5 * time.Second
+		case syncing.Starting:
+			spin("Connecting to " + device)
+		case syncing.Syncing:
 			spin("")
-			return errors.New("this folder does not sync any more")
-		}
-		if ctx.Err() == nil {
-			row := rows[i]
-			switch row.State {
-			case syncing.InSync:
-				spin("")
-				bar.Clear()
-				out.OK(out.Bold(filepath.Base(row.Folder)) + " is in sync with " + device + out.Dim("    "+contents(row.Files, row.Size)))
-				return nil
-			case syncing.NotShared:
-				spin("")
-				if err := store.Stop(id, device); err != nil {
-					return err
-				}
-				return fmt.Errorf("%s declined it: nothing was copied", device)
-			case syncing.Problem:
-				spin("")
-				bar.Clear()
-				printSyncRow(errOut, row, 0, 0)
-				return errFailed
-			case syncing.Asked:
-				spin("Waiting for you to accept on " + device + " (Ctrl+C is fine, the request stays)")
-			case syncing.Offline:
-				spin(device + " is offline. The sync goes on when it is back (Ctrl+C is fine)")
-			case syncing.Starting:
-				spin("Connecting to " + device)
-			case syncing.Syncing:
-				spin("")
-				bar.Update("Sending", row.Size-row.Left, row.Size)
-			}
+			bar.Update("Sending", row.Size-row.Left, row.Size)
 		}
 		select {
 		case <-ctx.Done():
-			spin("")
-			bar.Clear()
-			if must {
-				return errors.New("not in sync yet, it goes on in the background: run `birdcp sync` to look")
-			}
-			out.Line(out.Text("It goes on in the background. `birdcp sync` shows how far it is."))
-			return nil
-		case <-time.After(time.Second):
+			return row, nil, nil
+		case <-time.After(again):
 		}
 	}
 }
 
-// askDevice asks another device where a folder stands there.
-func askDevice(ctx context.Context, device, id string) (string, error) {
+// asker asks other devices where a folder stands there. It keeps the
+// connections, because each new one checks the device again.
+type asker struct {
+	mu      sync.Mutex
+	clients map[string]*send.Client
+}
+
+func newAsker() *asker { return &asker{clients: map[string]*send.Client{}} }
+
+func (a *asker) state(ctx context.Context, device, id string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	snap, err := loadSnapshot()
-	if err != nil {
-		return "", err
-	}
-	st, err := recentStatus(ctx)
-	if err != nil {
-		return "", err
-	}
-	i := slices.IndexFunc(snap.Devices, func(d devices.Device) bool { return d.Name == device })
-	if i < 0 {
-		return "", errors.New("not in your device list")
-	}
-	client, err := newClient(snap, st, snap.Devices[i], receive.DefaultPort)
+	client, err := a.client(ctx, device)
 	if err != nil {
 		return "", err
 	}
 	return client.SyncState(ctx, id)
 }
 
-// belowHome is the path from the home directory, or "" when it is elsewhere.
-func belowHome(path string) string {
-	home, err := os.UserHomeDir()
+func (a *asker) client(ctx context.Context, device string) (*send.Client, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if c, ok := a.clients[device]; ok {
+		return c, nil
+	}
+	snap, err := loadSnapshot()
 	if err != nil {
-		return ""
+		return nil, err
 	}
-	if resolved, err := filepath.EvalSymlinks(home); err == nil {
-		home = resolved
+	st, err := recentStatus(ctx)
+	if err != nil {
+		return nil, err
 	}
-	rel, err := filepath.Rel(home, path)
-	if err != nil || !filepath.IsLocal(rel) {
-		return ""
+	i := slices.IndexFunc(snap.Devices, func(d devices.Device) bool { return d.Name == device })
+	if i < 0 {
+		return nil, errors.New("not in your device list")
 	}
-	return filepath.ToSlash(rel)
+	c, err := newClient(snap, st, snap.Devices[i], receive.DefaultPort)
+	if err == nil {
+		a.clients[device] = c
+	}
+	return c, err
 }
 
 func contents(files int, size int64) string { return count(files, "file") + ", " + ui.Size(size) }
@@ -310,15 +324,9 @@ func printSync(ctx context.Context, store *syncing.Store, asJSON bool, stdout io
 	if err != nil {
 		return err
 	}
-	rows, err := store.Status(ctx, askDevice)
+	rows, problem, err := store.Status(ctx, newAsker().state, nil)
 	if err != nil {
 		return err
-	}
-	var problem error
-	if len(rows) > 0 {
-		if _, problem = syncing.Installed(ctx); problem == nil {
-			problem = store.CheckService()
-		}
 	}
 	waiting := offers(st)
 	if asJSON {
@@ -348,16 +356,10 @@ func printSync(ctx context.Context, store *syncing.Store, asJSON bool, stdout io
 		return nil
 	}
 	if problem != nil {
-		printError(u, fmt.Errorf("folders are not syncing: %w", problem))
+		printError(u, problem)
 		u.Line()
 	}
-	folders, names := 0, 0
-	for _, r := range rows {
-		folders, names = max(folders, len(shortDir(r.Folder))), max(names, len(r.Device))
-	}
-	for _, r := range rows {
-		printSyncRow(u, r, min(folders, maxNameWidth), names)
-	}
+	printSyncRows(u, rows)
 	if len(waiting) > 0 {
 		if len(rows) > 0 {
 			u.Line()
@@ -367,6 +369,16 @@ func printSync(ctx context.Context, store *syncing.Store, asJSON bool, stdout io
 		u.Hint("run `birdcp sync accept`")
 	}
 	return nil
+}
+
+func printSyncRows(u *ui.UI, rows []syncing.Status) {
+	folders, names := 0, 0
+	for _, r := range rows {
+		folders, names = max(folders, len(shortDir(r.Folder))), max(names, len(r.Device))
+	}
+	for _, r := range rows {
+		printSyncRow(u, r, min(folders, maxNameWidth), names)
+	}
 }
 
 func printSyncRow(u *ui.UI, r syncing.Status, folders, names int) {
@@ -388,7 +400,7 @@ func printSyncRow(u *ui.UI, r syncing.Status, folders, names int) {
 	case syncing.Problem:
 		mark, text = u.Yellow("!"), count(len(r.Problems), "problem")
 	}
-	u.Line(mark, " ", u.Bold(ui.Pad(folder, max(folders, min(len(folder), maxNameWidth)))), "  ", ui.Pad(r.Device, max(names, len(r.Device))), "  ", text)
+	u.Line(mark, " ", u.Bold(ui.Pad(folder, folders)), "  ", ui.Pad(r.Device, names), "  ", text)
 	const shown = 5
 	for i, p := range r.Problems {
 		if i == shown {
@@ -428,13 +440,7 @@ func newOffer(st syncing.State, r syncing.Request, target string) offer {
 	if f, ok := st.Folder(r.ID); ok { // from one more device
 		return offer{Request: r, target: f.Path}
 	}
-	o := offer{Request: r, target: target}
-	if entries, err := os.ReadDir(target); err == nil {
-		o.hasFiles = slices.ContainsFunc(entries, func(e os.DirEntry) bool {
-			return !slices.Contains([]string{".stfolder", ".stversions", ".DS_Store"}, e.Name())
-		})
-	}
-	return o
+	return offer{Request: r, target: target, hasFiles: syncing.HasFiles(target)}
 }
 
 func printOffers(u *ui.UI, list []offer) {
@@ -522,8 +528,12 @@ func runSyncAccept(ctx context.Context, store *syncing.Store, args []string, std
 }
 
 func acceptOne(ctx context.Context, store *syncing.Store, o offer, merge, terminal bool, out *ui.UI, in *bufio.Reader) error {
-	where := ui.Clean(shortDir(o.target))
-	if o.hasFiles && !merge {
+	if free, err := syncing.FreeSpace(o.target); err == nil && o.Size > free {
+		return fmt.Errorf("it needs %s and the disk has %s free", ui.Size(o.Size), ui.Size(free))
+	}
+	f, err := store.Accept(o.Request, o.target, merge)
+	if errors.Is(err, syncing.ErrHasFiles) {
+		where := ui.Clean(shortDir(o.target))
 		if !terminal {
 			return fmt.Errorf("%s already has files, and they would be mixed with the ones of %s: add -merge if that is right, or choose another folder", where, o.From.Device)
 		}
@@ -537,11 +547,8 @@ func acceptOne(ctx context.Context, store *syncing.Store, o offer, merge, termin
 			out.Hint("run `birdcp sync accept " + syncing.Quote(o.Name) + " <folder>` to use another folder")
 			return nil
 		}
+		return acceptOne(ctx, store, o, true, terminal, out, in)
 	}
-	if free, err := syncing.FreeSpace(o.target); err == nil && o.Size > free {
-		return fmt.Errorf("it needs %s and the disk has %s free", ui.Size(o.Size), ui.Size(free))
-	}
-	f, err := store.Accept(o.Request, o.target)
 	if err != nil {
 		return err
 	}
@@ -621,35 +628,26 @@ func parseChoice(answer string, list []offer) ([]offer, bool) {
 // prompt reads one line, and gives up when the user presses Ctrl+C.
 func prompt(ctx context.Context, out *ui.UI, in *bufio.Reader, question string) (string, error) {
 	out.Print(question)
-	type line struct {
-		text string
-		err  error
-	}
-	got := make(chan line, 1)
+	got := make(chan string, 1)
 	go func() {
-		text, err := in.ReadString('\n')
-		got <- line{text, err}
+		text, _ := in.ReadString('\n')
+		got <- text
 	}()
 	select {
 	case <-ctx.Done():
 		out.Line()
 		return "", errors.New("stopped: nothing was accepted")
-	case l := <-got:
-		if l.err != nil && l.text == "" {
+	case text := <-got:
+		if text == "" { // the end of the input
 			out.Line()
-			return "", nil
 		}
-		return strings.TrimSpace(l.text), nil
+		return strings.TrimSpace(text), nil
 	}
 }
 
 func isTerminal(r io.Reader) bool {
 	f, ok := r.(*os.File)
-	if !ok {
-		return false
-	}
-	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0 && f.Name() != os.DevNull
+	return ok && ui.IsTerminal(f)
 }
 
 func runSyncDecline(store *syncing.Store, args []string, stdout, stderr io.Writer) error {
@@ -693,20 +691,9 @@ func runSyncStop(store *syncing.Store, args []string, stdout, stderr io.Writer) 
 	if err != nil {
 		return err
 	}
-	f, ok := st.Find(args[0])
-	if !ok {
-		// Also by name, and for a folder that is not there any more.
-		abs, _ := absPath(args[0])
-		var found []syncing.Folder
-		for _, one := range st.Folders {
-			if one.Path == filepath.Clean(abs) || one.Name() == args[0] {
-				found = append(found, one)
-			}
-		}
-		if len(found) != 1 {
-			return fmt.Errorf("%s is not in sync: run `birdcp sync` to see the folders", args[0])
-		}
-		f = found[0]
+	f, err := st.Lookup(args[0])
+	if err != nil {
+		return err
 	}
 	if err := store.Stop(f.ID, ""); err != nil {
 		return err

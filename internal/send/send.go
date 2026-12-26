@@ -283,8 +283,33 @@ func escape(target string) string {
 func (c *Client) do(req *http.Request) (receive.Reply, error) {
 	var reply receive.Reply
 	err := c.exchange(req, &reply)
-	return reply, err
+	return reply, explainCopy(err)
 }
+
+// explainCopy adds what only matters while files are copied.
+func explainCopy(err error) error {
+	err = explain(err)
+	if lost(err) {
+		return errors.New("the connection was lost: copy this file again to continue it")
+	}
+	if answer, ok := errors.AsType[*answerError](err); ok {
+		switch answer.code {
+		case http.StatusConflict:
+			return errConflict
+		case http.StatusServiceUnavailable:
+			return errBusy
+		}
+	}
+	return err
+}
+
+// answerError is an answer that only some requests expect.
+type answerError struct {
+	code int
+	text string
+}
+
+func (e *answerError) Error() string { return fmt.Sprintf("the other device answered %q", e.text) }
 
 // exchange sends a request and reads the answer into out.
 func (c *Client) exchange(req *http.Request, out any) error {
@@ -305,18 +330,10 @@ func (c *Client) exchange(req *http.Request, out any) error {
 	case http.StatusOK, http.StatusCreated:
 	case http.StatusForbidden:
 		return errors.New("the other device does not know this one: run `birdcp login` there")
-	case http.StatusConflict:
-		return errConflict
-	case http.StatusServiceUnavailable:
-		return errBusy
 	case http.StatusNotFound:
 		return errors.New("the other device has an older birdcp: update it there")
-	case http.StatusFailedDependency:
-		return &syncing.MissingError{Install: strings.TrimSpace(string(data))}
-	case http.StatusTooManyRequests:
-		return syncing.ErrTooMany
 	default:
-		return fmt.Errorf("the other device answered %q", strings.TrimSpace(string(data)))
+		return &answerError{resp.StatusCode, strings.TrimSpace(string(data))}
 	}
 	if err := json.Unmarshal(data, out); err != nil {
 		return fmt.Errorf("unexpected answer from the other device: %w", err)
@@ -336,6 +353,14 @@ func (c *Client) AskSync(ctx context.Context, r syncing.Request) (syncing.Answer
 		return answer, err
 	}
 	err = c.exchange(req, &answer)
+	if refused, ok := errors.AsType[*answerError](err); ok {
+		switch refused.code {
+		case http.StatusFailedDependency:
+			err = &syncing.MissingError{Install: refused.text}
+		case http.StatusTooManyRequests:
+			err = syncing.ErrTooMany
+		}
+	}
 	return answer, err
 }
 
@@ -365,8 +390,6 @@ func explain(err error) error {
 		return netbird.ErrNotConnected
 	case dialing && oe.Timeout(), errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTDOWN):
 		return errors.New("the other device does not answer: check that it is on, and that a NetBird access policy allows the birdcp port")
-	case lost(err):
-		return errors.New("the connection was lost: copy this file again to continue it")
 	}
 	return err
 }
