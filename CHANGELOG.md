@@ -6,7 +6,14 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ### Added
 
+- `birdcp report.pdf desktop: laptop:` sends to several devices, and `all:` to every other device that is ready.
+- `pg_dump db | birdcp - desktop:db.sql` sends the output of a command.
 - `birdcp sync restore` lists the synced files that were changed or deleted, and brings back the version you choose.
+
+### Changed
+
+- A file whose name ends in `:` needs `./` in front when it comes just before the device.
+- A file called `-` needs `./` in front.
 
 ## [0.5.0] - 2026-12-26
 
