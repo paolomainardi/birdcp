@@ -157,7 +157,7 @@ func (r *statusReport) print(u *ui.UI) {
 		u.OK(count(r.Folders, "folder") + " in sync")
 	case r.Folders > 0:
 		u.Warn(fmt.Sprintf("%d of %s in sync", r.InSync, count(r.Folders, "folder")))
-		u.Hint("run `birdcp sync`")
+		u.Hint("run `birdcp sync list`")
 	}
 	if r.Requests > 0 {
 		u.Warn(count(r.Requests, "sync request") + " waiting for you")

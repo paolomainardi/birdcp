@@ -99,7 +99,7 @@ func (s *Store) Accept(r Request, dir string, merge bool) (Folder, error) {
 	err := s.Update(func(st *State) error {
 		i := slices.IndexFunc(st.Requests, func(o Request) bool { return o.is(r.ID, r.From.Device) })
 		if i < 0 {
-			return errors.New("this request is not there any more: run `birdcp sync` to see the others")
+			return errors.New("this request is not there any more: run `birdcp sync list` to see the others")
 		}
 		r = st.Requests[i]
 		if f, ok := st.Folder(r.ID); ok {
@@ -244,9 +244,9 @@ func (st State) Lookup(name string) (Folder, error) {
 		return f, nil
 	}
 	if slices.ContainsFunc(st.Folders, func(f Folder) bool { return f.Name() == name }) {
-		return Folder{}, fmt.Errorf("more than one folder is called %q: run `birdcp sync` and use the whole path", name)
+		return Folder{}, fmt.Errorf("more than one folder is called %q: run `birdcp sync list` and use the whole path", name)
 	}
-	return Folder{}, fmt.Errorf("%s is not in sync: run `birdcp sync` to see the folders", name)
+	return Folder{}, fmt.Errorf("%s is not in sync: run `birdcp sync list` to see the folders", name)
 }
 
 // only returns the folder that matches, when there is exactly one.

@@ -83,16 +83,18 @@ func candidates(args []string, list func() []devices.Device) []string {
 	case "sync":
 		if len(words) == 1 && !strings.HasPrefix(current, "-") {
 			return []string{
-				"accept\taccept a request", "decline\trefuse a request", "stop\tstop syncing a folder, and keep the files", completeFiles,
+				"list\tshow the folders in sync, and the requests", "accept\taccept a request", "decline\trefuse a request", "stop\tstop syncing a folder, and keep the files", completeFiles,
 			}
 		}
 		syncCommand = "sync"
-		if len(words) > 1 && slices.Contains([]string{"accept", "decline", "stop"}, words[1]) {
+		if len(words) > 1 && slices.Contains([]string{"list", "accept", "decline", "stop"}, words[1]) {
 			syncCommand, words = words[1], words[1:]
 		}
 		switch syncCommand {
 		case "sync":
 			syncFlags(fs)
+		case "list":
+			fs.Bool("json", false, "print the state as JSON, for scripts and agents")
 		case "accept":
 			acceptFlags(fs)
 		case "decline":
@@ -152,6 +154,8 @@ func candidates(args []string, list func() []devices.Device) []string {
 	switch {
 	case strings.HasPrefix(current, "-"):
 		return flagCandidates(fs)
+	case syncCommand == "list":
+		return nil
 	case syncCommand == "accept" && positional == 1:
 		return []string{completeFiles} // the folder to use
 	case syncCommand != "" && syncCommand != "sync":

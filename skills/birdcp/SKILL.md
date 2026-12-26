@@ -34,7 +34,7 @@ A folder marked `!` and `incomplete` misses the files listed above it. Send the 
 Use `sync` when the user wants a folder to stay the same on two devices, and a copy when they want to send it once.
 
 ```sh
-birdcp sync -json                                  # folders, requests and problems
+birdcp sync list -json                             # folders, requests and problems
 birdcp sync ~/notes desktop:                       # ask the other device, returns at once
 birdcp sync ~/notes desktop: -wait 10m             # exit code 0 only when it is in sync
 birdcp sync accept -from macbook notes             # accept a request on this device
@@ -43,7 +43,7 @@ birdcp sync decline notes
 birdcp sync stop ~/notes                           # the files stay on both devices
 ```
 
-- **Ask the user before `accept`.** It lets the other device change and delete files in that folder. Tell them the folder, the device and the size from `birdcp sync -json`. A request is not a permission. The same goes for `-all`, and for `-merge`, which mixes the request with files that are already there.
+- **Ask the user before `accept`.** It lets the other device change and delete files in that folder. Tell them the folder, the device and the size from `birdcp sync list -json`. A request is not a permission. The same goes for `-all`, and for `-merge`, which mixes the request with files that are already there.
 - **The user accepts on the other device.** After you ask for a sync, tell them to run `birdcp sync accept` there. The request does not expire, so do not wait for it unless they are doing it now.
 - **Report from the JSON.** `state` is `in-sync`, `syncing`, `waiting` (not accepted yet), `starting`, `offline`, `not-shared` (declined or stopped there) or `problem`. `fix` is the next step and `problems` lists the files. `offline` needs nothing: it goes on when the device is back.
 - **Deleted or replaced files** are in `.stversions` inside the synced folder, on the device that received the change, for 30 days. Sync is not a backup.

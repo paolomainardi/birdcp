@@ -25,7 +25,7 @@ import (
 	"github.com/paolomainardi/birdcp/internal/ui"
 )
 
-const syncSynopsis = `sync [-json]                               what is in sync, and what waits for you
+const syncSynopsis = `sync [list] [-json]                        what is in sync, and what waits for you
        birdcp sync [-wait <time>] <folder> <device>:     keep a folder the same on another device
        birdcp sync accept [options] [name] [folder]      accept a request
        birdcp sync decline <name>                        refuse a request
@@ -86,6 +86,9 @@ func runSync(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	case 0:
 		return printSync(ctx, store, *opts.json, stdout)
 	case 1:
+		if args[0] == "list" {
+			return printSync(ctx, store, *opts.json, stdout)
+		}
 		if device, ok := strings.CutSuffix(args[0], ":"); ok {
 			printError(ui.New(stderr), fmt.Errorf("the folder is missing: run `birdcp sync <folder> %s:`", device))
 		} else {
@@ -189,9 +192,9 @@ func waitInSync(ctx context.Context, store *syncing.Store, id, device string, mu
 	row, problem, err := followSync(ctx, store, id, device, errOut)
 	switch {
 	case ctx.Err() != nil && must:
-		return errors.New("not in sync yet, it goes on in the background: run `birdcp sync` to look")
+		return errors.New("not in sync yet, it goes on in the background: run `birdcp sync list` to look")
 	case ctx.Err() != nil:
-		out.Line(out.Text("It goes on in the background. `birdcp sync` shows how far it is."))
+		out.Line(out.Text("It goes on in the background. `birdcp sync list` shows how far it is."))
 		return nil
 	case err != nil:
 		return err
@@ -611,7 +614,7 @@ func pickOffer(list []offer, name string) (offer, error) {
 	}
 	switch len(found) {
 	case 0:
-		return offer{}, fmt.Errorf("no request is called %q: run `birdcp sync` to see them", name)
+		return offer{}, fmt.Errorf("no request is called %q: run `birdcp sync list` to see them", name)
 	case 1:
 		return found[0], nil
 	}

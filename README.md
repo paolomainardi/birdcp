@@ -110,7 +110,7 @@ The folder gets the same path below your home directory as on the other device. 
 birdcp sync accept notes ~/Documents/work-notes
 ```
 
-From then on, a change on one device appears on the other within seconds. If a device is off, it catches up later. Run `birdcp sync` to see how every folder is doing.
+From then on, a change on one device appears on the other within seconds. If a device is off, it catches up later. Run `birdcp sync list` to see how every folder is doing.
 
 > [!IMPORTANT]
 > In a folder you accept, the other device can change and delete files. Sync is not a backup.
