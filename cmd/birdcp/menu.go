@@ -1,10 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -48,9 +48,9 @@ func setUpMenu(ctx context.Context, u *ui.UI, off bool) {
 		return
 	}
 	u.Line(u.Dim("  Menu      "), filemenu.Title, " in ", strings.Join(names, ", "))
-	if !filemenu.CanChoose() {
+	if err := filemenu.CheckDialog(); err != nil {
 		u.Warn("The menu cannot ask for a device yet")
-		u.Hint(filemenu.ErrNoDialog.Error())
+		u.Hint(err.Error())
 	}
 }
 
@@ -79,7 +79,7 @@ func menuSend(ctx context.Context, paths []string) error {
 	}
 	what := count(len(paths), "item")
 	if len(paths) == 1 {
-		what = ui.Clean(filepath.Base(paths[0]))
+		what = ui.Clean(shownName(paths[0]))
 	}
 	name, err := filemenu.Choose(ctx, "Send "+count(len(paths), "item")+" to:", names)
 	if err != nil || name == "" {
@@ -92,13 +92,25 @@ func menuSend(ctx context.Context, paths []string) error {
 	// A short copy needs only the notification at the end.
 	slow := time.AfterFunc(3*time.Second, func() { notify.Send(ctx, "Sending to "+name, what) })
 	defer slow.Stop()
-	var problems bytes.Buffer
-	err = sendAll(ctx, client, name, paths, true, ui.New(new(bytes.Buffer)), ui.New(&problems))
-	if errors.Is(err, errFailed) {
-		return errors.New(strings.TrimSpace(strings.TrimPrefix(problems.String(), "✗ ")))
+	var errs []error
+	for _, path := range paths {
+		problem := func(file string, err error) {
+			errs = append(errs, fmt.Errorf("%s: %w", ui.Clean(filepath.Join(shownName(path), file)), err))
+		}
+		_, _, err := sendOne(ctx, client, path, true, func(string, int64, int64) {}, problem)
+		if ctx.Err() != nil {
+			return errors.New("stopped: send the files again to continue")
+		}
+		if err != nil {
+			problem("", err)
+		}
 	}
-	if err != nil {
-		return err
+	switch len(errs) {
+	case 0:
+	case 1:
+		return errs[0]
+	default:
+		return fmt.Errorf("%w (and %s)", errs[0], count(len(errs)-1, "other problem"))
 	}
 	slow.Stop()
 	notify.Send(ctx, "Sent to "+name, what)

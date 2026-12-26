@@ -10,13 +10,10 @@ import (
 	"strings"
 )
 
-// ErrNoDialog means this desktop has no program to show a list.
-var ErrNoDialog = errors.New("install zenity or kdialog to choose a device")
-
-// CanChoose tells whether Choose can show its dialog.
-func CanChoose() bool {
+// CheckDialog returns an error when Choose has no program to show its dialog.
+func CheckDialog() error {
 	_, err := dialog(runtime.GOOS, "", nil)
-	return err == nil
+	return err
 }
 
 // Choose asks for one of the names in a dialog. It returns "" when the user
@@ -68,5 +65,5 @@ func dialog(goos, question string, names []string) ([]string, error) {
 		}
 		return args, nil
 	}
-	return nil, ErrNoDialog
+	return nil, errors.New("install zenity or kdialog to choose a device")
 }

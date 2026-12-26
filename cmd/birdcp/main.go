@@ -803,13 +803,12 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		if err := parse(newFlags("service uninstall", stderr), args[1:], 0, 0); err != nil {
 			return err
 		}
+		u := ui.New(stdout)
+		setUpMenu(ctx, u, true)
 		if err := service.Uninstall(ctx); err != nil {
 			return err
 		}
-		if err := filemenu.Uninstall(ctx); err != nil {
-			return err
-		}
-		ui.New(stdout).OK("Service removed. The files you received are still there.")
+		u.OK("Service removed. The files you received are still there.")
 		return nil
 	}
 	newFlags(synopsis, stderr).Usage()

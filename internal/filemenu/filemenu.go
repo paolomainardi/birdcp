@@ -34,15 +34,14 @@ type manager struct {
 	name    string
 	command string // empty when it is always there
 	entries []entry
-	// remove is the path to delete when it is not the entries themselves.
-	remove string
+	dir     string // to delete with the entries, if any
 }
 
 // Install adds the menu entry to the file managers of this device and returns
 // their names. exe is the birdcp to run, and path the PATH it needs: a desktop
 // starts programs with a short one.
 func Install(ctx context.Context, exe, path string) ([]string, error) {
-	if err := Uninstall(ctx); err != nil {
+	if err := remove(); err != nil {
 		return nil, err
 	}
 	root, err := dataDir(runtime.GOOS)
@@ -69,23 +68,23 @@ func Install(ctx context.Context, exe, path string) ([]string, error) {
 
 // Uninstall removes the menu entry from all file managers.
 func Uninstall(ctx context.Context) error {
+	err := remove()
+	refresh(ctx)
+	return err
+}
+
+func remove() error {
 	root, err := dataDir(runtime.GOOS)
 	if err != nil {
 		return err
 	}
 	var errs []error
 	for _, m := range managers(runtime.GOOS, root, "") {
-		if m.remove != "" {
-			errs = append(errs, os.RemoveAll(m.remove))
-			continue
-		}
 		for _, e := range m.entries {
-			if err := os.Remove(e.path); !errors.Is(err, os.ErrNotExist) {
-				errs = append(errs, err)
-			}
+			errs = append(errs, os.RemoveAll(e.path))
 		}
+		errs = append(errs, os.RemoveAll(m.dir))
 	}
-	refresh(ctx)
 	return errors.Join(errs...)
 }
 
@@ -94,9 +93,6 @@ func (e entry) write() error {
 		return err
 	}
 	if e.link != "" {
-		if err := os.Remove(e.path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
 		return os.Symlink(e.link, e.path)
 	}
 	return os.WriteFile(e.path, []byte(e.content), e.mode)
@@ -116,7 +112,7 @@ func dataDir(goos string) (string, error) {
 func managers(goos, root, script string) []manager {
 	if goos == "darwin" {
 		dir := filepath.Join(root, Title+".workflow")
-		return []manager{{name: "Finder", remove: dir, entries: []entry{
+		return []manager{{name: "Finder", dir: dir, entries: []entry{
 			{path: filepath.Join(dir, "Contents", "Info.plist"), content: workflowInfo, mode: 0o600},
 			{path: filepath.Join(dir, "Contents", "document.wflow"), content: workflow(script), mode: 0o600},
 		}}}
