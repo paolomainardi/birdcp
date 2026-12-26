@@ -136,7 +136,7 @@ func TestRestoreWithSyncthing(t *testing.T) {
 	}
 	// A version that went away meanwhile leaves the file as it is.
 	k := Kept{Folder: f, Name: "todo.txt"}
-	if _, err := s.Restore(t.Context(), k, Version{Replaced: time.Now().Add(-time.Hour)}); err == nil || read(t, f.Path, "todo.txt") != "mine" {
+	if _, err := s.Restore(t.Context(), k, Version{ID: "20250101-101500"}); err == nil || read(t, f.Path, "todo.txt") != "mine" {
 		t.Fatalf("missing version: %v", err)
 	}
 	if got := versionsOf(t, s, f, "todo.txt"); len(got.Versions) != 1 {
@@ -159,7 +159,7 @@ func TestRestoreWithSyncthing(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(f.Path, "todo.txt")); err != nil || info.ModTime().Equal(same) {
 		t.Errorf("Syncthing would not see the change: %v", err)
 	}
-	// Syncthing would write through a link to a folder.
+	// A link must not lead out of the folder.
 	outside := folder(t, "outside")
 	put(t, f.Path, ".stversions/gone/x~20261201-101500.txt", "old")
 	if err := os.Symlink(outside, filepath.Join(f.Path, "gone")); err != nil {

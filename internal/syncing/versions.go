@@ -24,8 +24,7 @@ type Version struct {
 	ID string `json:"version"`
 	// Saved is when this content was written.
 	Saved time.Time `json:"saved"`
-	// Replaced is when the file was changed or deleted. Syncthing finds the
-	// version by it.
+	// Replaced is when the file was changed or deleted.
 	Replaced time.Time `json:"replaced"`
 	Size     int64     `json:"size"`
 }
@@ -101,8 +100,8 @@ func SortKept(list []Kept) {
 // Restore brings a version back. The file that is there now becomes a version
 // too, and undo is its ID.
 //
-// Syncthing would also keep it, but it moves it away before it looks for the
-// wanted version, and it can replace a version of the same second.
+// Syncthing can restore too, but it moves the file away before it looks for the
+// wanted version, and it can replace a version or a file saved at that moment.
 func (s *Store) Restore(ctx context.Context, k Kept, v Version) (undo string, err error) {
 	st, err := s.Load()
 	if err != nil {
@@ -117,21 +116,27 @@ func (s *Store) Restore(ctx context.Context, k Kept, v Version) (undo string, er
 	if err != nil {
 		return "", err
 	}
-	api := s.api(st.Identity.APIKey)
-	defer api.http.CloseIdleConnections()
-	api.http.Timeout = time.Minute
-	folder := url.Values{"folder": {k.Folder.ID}}
-	var failed map[string]string
-	err = api.do(ctx, http.MethodPost, "/rest/folder/versions", folder, map[string]time.Time{k.Name: v.Replaced}, &failed)
-	if reason := failed[k.Name]; err == nil && reason != "" {
-		err = fmt.Errorf("this version could not come back (%s): run `birdcp sync restore %s` to see the others", reason, Quote(k.Path()))
+	err = root.MkdirAll(path.Dir(k.Name), 0o777) // less the umask, as for any new folder
+	if err == nil {
+		err = takeOut(root, versionPath(k.Name, v.ID), k.Name)
 	}
 	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			err = fmt.Errorf("this version is not there any more: run `birdcp sync restore %s` to see the others", Quote(k.Path()))
+		}
 		return "", before.undo(root, k.Name, err)
 	}
 	before.differ(root, k.Name)
+	api := s.api(st.Identity.APIKey)
+	defer api.http.CloseIdleConnections()
 	s.look(ctx, api, k.Folder, k.Name)
 	return before.id, nil
+}
+
+// versionPath is where a version of a file is, below the folder.
+func versionPath(name, id string) string {
+	ext := path.Ext(name)
+	return path.Join(versions, strings.TrimSuffix(name, ext)+"~"+id+ext)
 }
 
 // look tells Syncthing about changed files. It would find them too, but later.
@@ -164,17 +169,14 @@ func archive(root *os.Root, name string) (archived, error) {
 	case !info.Mode().IsRegular():
 		return archived{}, fmt.Errorf("%s is a link now, and sync keeps no copy of links: move it away first", name)
 	}
-	dir, base := path.Split(name)
-	dir = path.Join(versions, dir)
-	if err := root.MkdirAll(dir, 0o700); err != nil {
+	if err := root.MkdirAll(path.Join(versions, path.Dir(name)), 0o700); err != nil {
 		return archived{}, err
 	}
-	ext := path.Ext(base)
 	// A second that has passed: Syncthing uses the current one, and would
 	// replace a version with the same name.
 	for at := time.Now().Add(-time.Second); ; at = at.Add(-time.Second) {
 		out := archived{id: at.Format(versionTag), info: info}
-		out.path = path.Join(dir, strings.TrimSuffix(base, ext)+"~"+out.id+ext)
+		out.path = versionPath(name, out.id)
 		// The empty file takes the name, and the file replaces it in one step:
 		// an editor that saves at the same time loses nothing.
 		f, err := root.OpenFile(out.path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
