@@ -222,6 +222,7 @@ func (r *runner) step(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	none := len(st.Folders) == 0
 	st.Folders = r.ignore(ctx, st.Folders)
 	want, err := r.want(st)
 	if err != nil {
@@ -230,7 +231,7 @@ func (r *runner) step(ctx context.Context) error {
 	switch {
 	case want == nil:
 		r.stop()
-		if len(st.Folders) == 0 {
+		if none { // not when a folder only waits
 			return r.Store.forgetFiles()
 		}
 		return nil
