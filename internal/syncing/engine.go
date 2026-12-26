@@ -319,15 +319,20 @@ func (e *Engine) start(ctx context.Context, config *configXML) (*process, error)
 	if err := devices.WriteFile(e.Store.config(), data); err != nil {
 		return nil, err
 	}
+	// One can be left when birdcp itself was killed.
+	_ = e.Store.api(config.GUI.APIKey).do(ctx, http.MethodPost, "/rest/system/shutdown", nil, nil, nil)
 	cmd := command(context.WithoutCancel(ctx), path, "serve", "--home="+e.Store.home(),
 		"--no-browser", "--no-upgrade", "--no-restart",
 		"--log-file="+filepath.Join(e.Store.home(), "syncthing.log"), "--log-max-size=1000000", "--log-max-old-files=1")
+	// Syncthing runs as two processes. A group ends both.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
 	p := &process{cmd: cmd, config: config, since: time.Now(), done: make(chan struct{})}
 	go func() {
 		p.err = cmd.Wait()
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // the other process
 		close(p.done)
 	}()
 	return p, nil
@@ -356,9 +361,9 @@ func (p *process) stop() {
 	select {
 	case <-p.done:
 	case <-time.After(stopWithin):
-		_ = p.cmd.Process.Kill()
-		<-p.done
 	}
+	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	<-p.done
 }
 
 func (s *Store) engineLock() string { return filepath.Join(s.dir, "sync-engine.lock") }

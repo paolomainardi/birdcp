@@ -88,7 +88,7 @@ func TestAskAndAccept(t *testing.T) {
 	if state, _ := s.StateFor("macbook", r.ID); state != Accepted {
 		t.Fatalf("state = %q", state)
 	}
-	if err := s.Stop(r.ID, ""); err != nil {
+	if err := s.Stop(t.Context(), r.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if state, _ := s.StateFor("macbook", r.ID); state != Unknown {
@@ -108,8 +108,8 @@ func TestAcceptKeepsFilesApart(t *testing.T) {
 	}
 	dir := folder(t, "work")
 	folder(t, "work", ".stfolder") // left by an earlier sync, not a file of the user
-	if HasFiles(dir) {
-		t.Fatal("an empty folder has files")
+	if has, err := HasFiles(dir); has || err != nil {
+		t.Fatalf("an empty folder has files: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "mine"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -122,6 +122,34 @@ func TestAcceptKeepsFilesApart(t *testing.T) {
 	}
 	if _, err := s.Accept(r, dir, true); err != nil {
 		t.Fatal(err)
+	}
+	// Another device that asks for the same folder would get its files.
+	r.From.Device = "laptop"
+	if _, _, err := s.Ask(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Accept(r, dir, false); !errors.Is(err, ErrHasFiles) {
+		t.Fatalf("one more device: %v", err)
+	}
+	if os.Getuid() == 0 {
+		return
+	}
+	closed := folder(t, "closed")
+	if err := os.Chmod(closed, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := HasFiles(closed); err == nil {
+		t.Error("a folder that cannot be read looks empty")
+	}
+}
+
+func TestQuote(t *testing.T) {
+	for in, want := range map[string]string{
+		"/a/b": "/a/b", "a b": "'a b'", "it's": `'it'\''s'`, "$(x)": "'$(x)'", "-all": "-- -all", "-a b": "-- '-a b'",
+	} {
+		if got := Quote(in); got != want {
+			t.Errorf("%q: %s, want %s", in, got, want)
+		}
 	}
 }
 
@@ -414,10 +442,19 @@ func TestTwoDevices(t *testing.T) {
 			t.Errorf("folder: %+v", f)
 		}
 	}
-	for s := range map[*Store]bool{a: true, b: true} {
-		if err := s.Stop(second.ID, ""); err != nil {
-			t.Fatal(err)
-		}
+	// Files deleted right after a stop stay on the other device.
+	if err := a.Stop(ctx, second.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(more, "m.txt")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(3 * time.Second)
+	if _, err := os.Stat(filepath.Join(root, "b", "more", "m.txt")); err != nil {
+		t.Fatalf("deleted after the stop: %v", err)
+	}
+	if err := b.Stop(ctx, second.ID, ""); err != nil {
+		t.Fatal(err)
 	}
 
 	// A folder that is not there, for example on a disk that is not mounted,
@@ -433,7 +470,7 @@ func TestTwoDevices(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "folder is back", func() bool { return status(a, b, "macbook").State == InSync })
-	if err := b.Stop(r.ID, ""); err != nil {
+	if err := b.Stop(ctx, r.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "stopped", func() bool { return status(a, b, "macbook").State == NotShared })

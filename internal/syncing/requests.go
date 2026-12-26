@@ -102,7 +102,11 @@ func (s *Store) Accept(r Request, dir string, merge bool) (Folder, error) {
 		}
 		r = st.Requests[i]
 		if f, ok := st.Folder(r.ID); ok {
-			f.SetPeer(r.From) // one more device for a folder that is here
+			// One more device for a folder that is here: it gets all its files.
+			if err := checkEmpty(f.Path, merge); err != nil {
+				return err
+			}
+			f.SetPeer(r.From)
 			out = *f
 		} else {
 			if err := os.MkdirAll(dir, 0o750); err != nil {
@@ -112,8 +116,8 @@ func (s *Store) Accept(r Request, dir string, merge bool) (Folder, error) {
 			if err != nil {
 				return err
 			}
-			if !merge && HasFiles(path) {
-				return ErrHasFiles
+			if err := checkEmpty(path, merge); err != nil {
+				return err
 			}
 			out = Folder{ID: r.ID, Path: path, Peers: []Peer{r.From}}
 			st.Folders = append(st.Folders, out)
@@ -122,6 +126,17 @@ func (s *Store) Accept(r Request, dir string, merge bool) (Folder, error) {
 		return nil
 	})
 	return out, err
+}
+
+func checkEmpty(dir string, merge bool) error {
+	if merge {
+		return nil
+	}
+	has, err := HasFiles(dir)
+	if err == nil && has {
+		err = ErrHasFiles
+	}
+	return err
 }
 
 // Decline forgets a request.
@@ -150,7 +165,42 @@ func (s *Store) Share(id, path string, p Peer) error {
 
 // Stop ends the sync of a folder with one device, or with all when device is
 // empty. The files stay.
-func (s *Store) Stop(id, device string) error {
+//
+// It returns when Syncthing knows, so that a file deleted right after it is
+// not deleted on the other device.
+func (s *Store) Stop(ctx context.Context, id, device string) error {
+	if err := s.forget(id, device); err != nil {
+		return err
+	}
+	st, err := s.Load()
+	if err != nil {
+		return err
+	}
+	want := 0 // devices that still have the folder, with this one
+	if f, ok := st.Folder(id); ok {
+		want = len(f.Peers) + 1
+	}
+	api := s.api(st.Identity.APIKey)
+	defer api.http.CloseIdleConnections()
+	for end := time.Now().Add(stopNoticed); ; {
+		var folders []folderXML
+		if err := api.get(ctx, "/rest/config/folders", nil, &folders); err != nil && ctx.Err() == nil {
+			return nil // Syncthing does not run
+		}
+		i := slices.IndexFunc(folders, func(f folderXML) bool { return f.ID == id })
+		if ctx.Err() == nil && (i < 0 || len(folders[i].Devices) <= want && want > 0) {
+			return nil
+		}
+		if time.Now().After(end) || ctx.Err() != nil {
+			return errors.New("the folder can still sync for a moment, do not delete files yet: run `birdcp service install` to be sure")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+const stopNoticed = 15 * time.Second
+
+func (s *Store) forget(id, device string) error {
 	return s.Update(func(st *State) error {
 		f, ok := st.Folder(id)
 		if !ok {
@@ -251,7 +301,7 @@ func (s *Store) checkFolder(st State, path string) (string, error) {
 	}
 	for _, f := range st.Folders {
 		switch {
-		case f.Path == resolved:
+		case within(f.Path, resolved) && within(resolved, f.Path):
 			return "", fmt.Errorf("%s is already in sync with %s", path, f.Peers[0].Device)
 		case within(f.Path, resolved), within(resolved, f.Path):
 			return "", fmt.Errorf("%s and %s are inside each other: only one of them can be in sync", path, f.Path)
@@ -260,10 +310,24 @@ func (s *Store) checkFolder(st State, path string) (string, error) {
 	return resolved, nil
 }
 
-// within reports whether path is dir or below it.
+// within reports whether path is dir or below it. It compares the folders and
+// not their names, which can be written in several ways on macOS.
 func within(path, dir string) bool {
-	rel, err := filepath.Rel(dir, path)
-	return err == nil && filepath.IsLocal(rel)
+	want, err := os.Stat(dir)
+	if err != nil {
+		rel, err := filepath.Rel(dir, path)
+		return err == nil && filepath.IsLocal(rel)
+	}
+	for {
+		if info, err := os.Stat(path); err == nil && os.SameFile(info, want) {
+			return true
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return false
+		}
+		path = parent
+	}
 }
 
 // marker is the folder Syncthing puts in every folder it syncs. Without it, it
@@ -273,12 +337,16 @@ const (
 	versions = ".stversions"
 )
 
-// HasFiles reports whether a folder holds something of the user.
-func HasFiles(dir string) bool {
+// HasFiles reports whether a folder holds something of the user. It is false
+// for a folder that does not exist.
+func HasFiles(dir string) (bool, error) {
 	entries, err := os.ReadDir(dir)
-	return err == nil && slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
 		return !slices.Contains([]string{marker, versions, ".DS_Store"}, e.Name())
-	})
+	}), err
 }
 
 // Contents counts the files Syncthing would send.

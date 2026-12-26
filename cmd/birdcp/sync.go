@@ -73,7 +73,7 @@ func runSync(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		case "decline":
 			return runSyncDecline(store, args[1:], stdout, stderr)
 		case "stop":
-			return runSyncStop(store, args[1:], stdout, stderr)
+			return runSyncStop(ctx, store, args[1:], stdout, stderr)
 		}
 	}
 	fs := newFlags(syncSynopsis, stderr)
@@ -223,6 +223,8 @@ func followSync(ctx context.Context, store *syncing.Store, id, device string, er
 	}
 	defer func() { spin(""); bar.Clear() }()
 	ask := newAsker()
+	spin("Looking for changes")
+	store.Scan(ctx, id)
 	for {
 		rows, problem, err := store.Status(ctx, ask.state, func(s syncing.Status) bool { return s.ID == id && s.Device == device })
 		if err != nil || problem != nil || ctx.Err() != nil {
@@ -438,9 +440,10 @@ func offersFrom(st syncing.State, device string) []offer {
 
 func newOffer(st syncing.State, r syncing.Request, target string) offer {
 	if f, ok := st.Folder(r.ID); ok { // from one more device
-		return offer{Request: r, target: f.Path}
+		target = f.Path
 	}
-	return offer{Request: r, target: target, hasFiles: syncing.HasFiles(target)}
+	has, err := syncing.HasFiles(target)
+	return offer{Request: r, target: target, hasFiles: has || err != nil}
 }
 
 func printOffers(u *ui.UI, list []offer) {
@@ -677,7 +680,7 @@ func runSyncDecline(store *syncing.Store, args []string, stdout, stderr io.Write
 	return nil
 }
 
-func runSyncStop(store *syncing.Store, args []string, stdout, stderr io.Writer) error {
+func runSyncStop(ctx context.Context, store *syncing.Store, args []string, stdout, stderr io.Writer) error {
 	fs := newFlags("sync stop <folder>", stderr)
 	args, err := parseMixed(fs, args)
 	if err != nil {
@@ -695,7 +698,7 @@ func runSyncStop(store *syncing.Store, args []string, stdout, stderr io.Writer) 
 	if err != nil {
 		return err
 	}
-	if err := store.Stop(f.ID, ""); err != nil {
+	if err := store.Stop(ctx, f.ID, ""); err != nil {
 		return err
 	}
 	u := ui.New(stdout)

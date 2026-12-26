@@ -36,7 +36,11 @@ func New(w io.Writer) *UI {
 // IsTerminal reports whether a person is at the other end of f.
 func IsTerminal(f *os.File) bool {
 	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0 && f.Name() != os.DevNull
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	null, err := os.Stat(os.DevNull) // also a character device
+	return err != nil || !os.SameFile(info, null)
 }
 
 func (u *UI) paint(code, s string) string {

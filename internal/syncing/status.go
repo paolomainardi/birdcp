@@ -58,6 +58,19 @@ type Status struct {
 	Fix string `json:"fix,omitempty"`
 }
 
+// Scan makes Syncthing look at a folder now, and waits for it. Without it, a
+// change of the last second can be missing from the status.
+func (s *Store) Scan(ctx context.Context, id string) {
+	st, err := s.Load()
+	if err != nil {
+		return
+	}
+	api := s.api(st.Identity.APIKey)
+	defer api.http.CloseIdleConnections()
+	api.http.Timeout = 0 // as long as the folder needs
+	_ = api.do(ctx, http.MethodPost, "/rest/db/scan", url.Values{"folder": {id}}, nil, nil)
+}
+
 // AskDevice asks a device where a folder stands there.
 type AskDevice func(ctx context.Context, device, id string) (string, error)
 
@@ -187,13 +200,18 @@ func explain(reason, folder string) (text, fix string) {
 	return reason, ""
 }
 
-// Quote writes a path so that it can be pasted in a shell.
-func Quote(path string) string {
+// Quote writes a path or a name so that it can be pasted in a shell, as the
+// last arguments of a command.
+func Quote(arg string) string {
 	const plain = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+:@~"
-	if strings.Trim(path, plain) == "" {
-		return path
+	quoted := arg
+	if arg == "" || strings.Trim(arg, plain) != "" {
+		quoted = "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
 	}
-	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+	if strings.HasPrefix(arg, "-") {
+		return "-- " + quoted // not an option
+	}
+	return quoted
 }
 
 // api talks to birdcp's own Syncthing through a socket only the user can open.
