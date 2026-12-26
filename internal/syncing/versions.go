@@ -172,15 +172,16 @@ func archive(root *os.Root, name string) (archived, error) {
 	if err := root.MkdirAll(path.Join(versions, path.Dir(name)), 0o700); err != nil {
 		return archived{}, err
 	}
-	// A second that has passed: Syncthing uses the current one, and would
-	// replace a version with the same name.
-	for at := time.Now().Add(-time.Second); ; at = at.Add(-time.Second) {
-		out := archived{id: at.Format(versionTag), info: info}
+	for {
+		// A second that has passed: Syncthing uses the current one, and would
+		// replace a version with the same name.
+		out := archived{id: time.Now().Add(-time.Second).Format(versionTag), info: info}
 		out.path = versionPath(name, out.id)
 		// The empty file takes the name, and the file replaces it in one step:
 		// an editor that saves at the same time loses nothing.
 		f, err := root.OpenFile(out.path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if errors.Is(err, fs.ErrExist) {
+			time.Sleep(100 * time.Millisecond) // the next second keeps the order
 			continue
 		}
 		if err != nil {
