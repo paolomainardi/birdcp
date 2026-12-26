@@ -58,7 +58,7 @@ birdcp report.pdf all:
 - When one device fails, the others still get the files. The exit code is then `1`, and the last lines name the devices to send to again.
 - `all:` is every other device that shows `ready` in `birdcp devices`. It names the ones it skips, and they do not count as failures.
 - If one of your devices is called `all`, `all:` means only that device.
-- At the end of the command, a name that ends in `:` is always a device. To send a file called `notes:`, write `./notes:`.
+- A name that ends in `:` is a device. To send a file called `notes:`, write `./notes:`. When both are possible, birdcp asks you to choose and sends nothing.
 
 ## Where files land
 

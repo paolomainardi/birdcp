@@ -392,11 +392,11 @@ func runCopy(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return errUsage
 	}
 	to, skipped, err := findTargets(ctx, snap, st, names, *port)
-	if err != nil {
-		return err
-	}
 	for _, s := range skipped {
 		ui.New(stdout).Warn("Skipped " + s)
+	}
+	if err != nil {
+		return err
 	}
 	defer announceUpdate(ctx, stdout, stderr)
 	return sendToEach(ctx, to, paths, *recursive, stdout, stderr)
@@ -464,6 +464,7 @@ func sendAll(ctx context.Context, to target, paths []string, recursive bool, out
 		sent, extra, err := sendOne(ctx, to.client, path, recursive, bar.Update, func(file string, err error) {
 			bar.Clear()
 			failed, partial = true, true
+			unreachable = unreachable || to.giveUp && send.Unreachable(err)
 			printError(errOut, fmt.Errorf("%s  %w", ui.Clean(filepath.Join(shownName(path), file)), err))
 		})
 		bar.Clear()

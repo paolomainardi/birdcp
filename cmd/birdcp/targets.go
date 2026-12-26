@@ -34,24 +34,26 @@ type target struct {
 }
 
 // splitTargets separates the files from the devices at the end, which are
-// written as "device:". A file with such a name is written as "./name:".
+// written as "device:". A file with such a name is written as "./name:". It is
+// never guessed: "*" can add one that looks like a device.
 func splitTargets(args []string) (paths, names []string, err error) {
 	first := len(args)
 	for first > 0 && isTarget(args[first-1]) {
 		first--
 	}
 	paths = args[:first]
-	for _, arg := range args[first:] {
-		if arg == ":" {
+	for i, arg := range args[first:] {
+		switch {
+		case arg == ":":
 			return nil, nil, errors.New("the device name is missing before \":\": run `birdcp devices` to list them")
+		case first+i < len(args)-1 && exists(arg):
+			return nil, nil, fmt.Errorf("\"%s\" can be a device or the file in this folder: run it again with \"./%[1]s\" to send the file, or from another folder to use the device", ui.Clean(arg))
 		}
 		names = append(names, strings.TrimSuffix(arg, ":"))
 	}
 	switch {
 	case len(names) == 0:
 		return nil, nil, noTarget(args)
-	case len(paths) == 0 && len(names) > 1 && exists(args[0]):
-		return nil, nil, errReadAsDevice(names[0])
 	case len(paths) == 0:
 		return nil, nil, fmt.Errorf("nothing to copy: run `birdcp <file> %s`", strings.Join(args, " "))
 	}
@@ -63,10 +65,6 @@ func isTarget(arg string) bool { return strings.HasSuffix(arg, ":") && !strings.
 func exists(path string) bool {
 	_, err := os.Lstat(path)
 	return err == nil
-}
-
-func errReadAsDevice(name string) error {
-	return fmt.Errorf("\"%s:\" at the end is a device: run the command again with \"./%[1]s:\" to send the file", name)
 }
 
 // noTarget explains what is wrong when the last argument is not a device.
@@ -96,11 +94,11 @@ func errRemotePath(host, dir string) error {
 func checkPaths(snap *devices.Snapshot, paths []string) error {
 	for _, path := range paths {
 		host, dir, colon := strings.Cut(path, ":")
-		if !colon || exists(path) || len(snap.Find(host)) == 0 {
+		if !colon || exists(path) || (!strings.EqualFold(host, allDevices) && len(snap.Find(host)) == 0) {
 			continue
 		}
 		if dir == "" {
-			return fmt.Errorf("a device comes after the files: run `birdcp <file>... %s <device>:`", path)
+			return fmt.Errorf("a device comes after the files: run `birdcp <file>... %s <device>:`", ui.Clean(path))
 		}
 		return errRemotePath(host, dir)
 	}
@@ -128,9 +126,6 @@ func findTargets(ctx context.Context, snap *devices.Snapshot, st *netbird.Status
 		}
 		d, err := findDevice(snap, name)
 		if err != nil {
-			if len(names) > 1 && exists(name+":") {
-				err = errReadAsDevice(name)
-			}
 			return nil, nil, err
 		}
 		if err := add(d); err != nil {
@@ -154,7 +149,7 @@ func findTargets(ctx context.Context, snap *devices.Snapshot, st *netbird.Status
 			}
 		}
 		if len(to) == 0 {
-			return nil, nil, errors.New("none of your other devices is ready: run `birdcp devices` to see why")
+			return nil, skipped, errors.New("none of your other devices is ready to receive")
 		}
 	}
 	for i := range to {

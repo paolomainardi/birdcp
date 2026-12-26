@@ -93,6 +93,7 @@ func TestSplitTargets(t *testing.T) {
 		{args: "a desktop:", paths: "a", names: "desktop"},
 		{args: "a b desktop: laptop:", paths: "a b", names: "desktop laptop"},
 		{args: "./odd: desktop:", paths: "./odd:", names: "desktop"},
+		{args: "a odd: desktop:", problem: `"./odd:"`},
 		{args: "odd: desktop:", problem: `"./odd:"`},
 		{args: "desktop: laptop:", problem: "birdcp <file> desktop: laptop:"},
 		{args: "a desktop: :", problem: "name is missing"},
@@ -200,6 +201,7 @@ func TestMistakeSendsNothing(t *testing.T) {
 		"a.txt desktop: laptop:":         "is this device",
 		"a.txt notes: desktop:":          `"./notes:"`,
 		"a.txt renamed: b.txt desktop:":  "after the files",
+		"a.txt all: b.txt desktop:":      "after the files",
 		"a.txt renamed:/tmp desktop:":    "chooses where files land",
 		"a.txt desktop: renamed:new.txt": "chooses where files land",
 	} {
