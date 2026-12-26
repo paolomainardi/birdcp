@@ -9,6 +9,9 @@
 | `birdcp sync accept [name] [folder]` | Accepts a request, in another folder if you give one       |
 | `birdcp sync decline <name>`         | Refuses a request                                          |
 | `birdcp sync stop <folder>`          | Stops the sync. The files stay on both devices             |
+| `birdcp sync pause [folder]`         | Stops for a while, one folder or all of them               |
+| `birdcp sync resume [folder]`        | Goes on after a pause                                      |
+| `birdcp sync limit [<speed>\|off]`   | Shows, sets or removes a speed limit                       |
 
 ## What happens to your files
 
@@ -18,6 +21,24 @@
 - **Files that are already there** when you accept are mixed with the new ones only after you say yes.
 
 The kept files are in the hidden `.stversions` folder, inside the synced one. Sync is not a backup: when you delete or change a file yourself, your own device keeps no copy.
+
+## Pause it or slow it down
+
+On a phone hotspot, pause the sync, or limit its speed:
+
+```sh
+birdcp sync pause            # all folders
+birdcp sync pause ~/photos   # only this one
+birdcp sync resume           # goes on with all folders
+birdcp sync limit 5MB        # at most 5 MB per second
+birdcp sync limit off
+```
+
+- **A pause** lasts until you resume, also after a restart. Changes wait on both devices, and the other device shows `paused on macbook`. Resume on the device that paused.
+- **Without a folder**, `pause` and `resume` change each folder you have now. A folder you add later is not paused.
+- **The limit** is in bytes per second, from `10kB`. This device sends at most that much in total, and receives at most the same. It does not slow down `birdcp <file> <device>:`.
+
+`birdcp sync list` shows both.
 
 ## If something is wrong
 

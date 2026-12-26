@@ -265,8 +265,8 @@ func (r *runner) up(ctx context.Context) bool {
 	return false
 }
 
-// apply gives a running Syncthing new folders and devices. Transfers of the
-// other folders go on.
+// apply gives a running Syncthing new folders, devices and limits. Transfers of
+// the other folders go on.
 func (r *runner) apply(ctx context.Context, want *configXML) error {
 	api := r.Store.api(want.GUI.APIKey)
 	defer api.http.CloseIdleConnections()
@@ -274,6 +274,12 @@ func (r *runner) apply(ctx context.Context, want *configXML) error {
 	if err := api.get(ctx, "/rest/config", nil, &config); err != nil {
 		return err
 	}
+	options, ok := config["options"].(map[string]any)
+	if !ok {
+		return errors.New("syncthing has no options")
+	}
+	limit := want.Options.limits
+	options["maxSendKbps"], options["maxRecvKbps"], options["limitBandwidthInLan"] = limit.Send, limit.Recv, limit.LAN
 	config["folders"], config["devices"] = want.Folders, want.Devices
 	return api.do(ctx, http.MethodPut, "/rest/config", nil, config, nil)
 }

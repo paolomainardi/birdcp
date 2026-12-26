@@ -29,6 +29,7 @@ type folderXML struct {
 	Label      string        `xml:"label,attr" json:"label"`
 	Path       string        `xml:"path,attr" json:"path"`
 	Type       string        `xml:"type,attr" json:"type"`
+	Paused     bool          `xml:"paused" json:"paused"`
 	Watch      bool          `xml:"fsWatcherEnabled,attr" json:"fsWatcherEnabled"`
 	WatchDelay int           `xml:"fsWatcherDelayS,attr" json:"fsWatcherDelayS"`
 	Rescan     int           `xml:"rescanIntervalS,attr" json:"rescanIntervalS"`
@@ -77,6 +78,7 @@ type optionsXML struct {
 	UpgradeEvery   int    `xml:"autoUpgradeIntervalH"`
 	Browser        bool   `xml:"startBrowser"`
 	Reconnect      int    `xml:"reconnectionIntervalS"`
+	limits
 }
 
 // render writes the whole configuration of Syncthing. It leaves out every
@@ -91,12 +93,12 @@ func (s *Store) render(st State, list []devices.Device, local netip.AddrPort, pe
 		Version: st.Identity.ConfigVersion,
 		Devices: []deviceXML{{ID: st.Identity.SyncthingID, Name: "this device", Address: []string{"dynamic"}}},
 		GUI:     guiXML{Enabled: true, Address: s.socket(), Mode: "0600", APIKey: st.Identity.APIKey},
-		Options: optionsXML{Listen: "tcp://" + local.String(), UsageReports: -1, Reconnect: 5},
+		Options: optionsXML{Listen: "tcp://" + local.String(), UsageReports: -1, Reconnect: 5, limits: limitsFor(st.Limit)},
 	}
 	known := map[string]bool{}
 	for _, f := range st.Folders {
 		out := folderXML{
-			ID: f.ID, Label: f.Name(), Path: f.Path, Type: "sendreceive",
+			ID: f.ID, Label: f.Name(), Path: f.Path, Type: "sendreceive", Paused: f.Paused,
 			Watch: true, WatchDelay: 1, Rescan: 3600,
 			Devices: []idXML{{st.Identity.SyncthingID}},
 			// The five last versions of a file, for up to 30 days.

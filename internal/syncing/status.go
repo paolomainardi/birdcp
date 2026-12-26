@@ -32,6 +32,10 @@ const (
 	NotShared Phase = "not-shared"
 	// Starting means the devices know each other and are connecting.
 	Starting Phase = "starting"
+	// Paused means the user paused the folder on this device.
+	Paused Phase = "paused"
+	// PausedThere means the user paused it on the other device.
+	PausedThere Phase = "paused-there"
 	// Problem means some files, or the whole folder, cannot sync.
 	Problem Phase = "problem"
 )
@@ -86,6 +90,9 @@ func (s *Store) Status(ctx context.Context, ask AskDevice, keep func(Status) boo
 	for _, f := range st.Folders {
 		for _, p := range f.Peers {
 			row := Status{ID: f.ID, Folder: f.Path, Device: p.Device}
+			if f.Paused {
+				row.State, row.Fix = Paused, "run `birdcp sync resume "+Quote(f.Path)+"`"
+			}
 			if keep == nil || keep(row) {
 				rows, ids = append(rows, row), append(ids, p.SyncthingID)
 			}
@@ -108,6 +115,9 @@ func (s *Store) Status(ctx context.Context, ask AskDevice, keep func(Status) boo
 	_ = api.get(ctx, "/rest/system/connections", nil, &conns)
 	var wg sync.WaitGroup
 	for i, id := range ids {
+		if rows[i].State == Paused {
+			continue // Syncthing knows nothing more about it
+		}
 		wg.Go(func() { api.fill(ctx, &rows[i], id, conns.Connections[id].Connected, ask) })
 	}
 	wg.Wait()
@@ -140,6 +150,10 @@ func (a *api) fill(ctx context.Context, row *Status, syncthingID string, connect
 		NeedDeletes int    `json:"needDeletes"`
 	}
 	errThere := a.get(ctx, "/rest/db/completion", url.Values{"folder": {row.ID}, "device": {syncthingID}}, &there)
+	if connected && there.RemoteState == "paused" {
+		row.State, row.Fix = PausedThere, "on "+row.Device+", run `birdcp sync resume`"
+		return
+	}
 	if errHere != nil || errThere != nil || !connected || there.RemoteState != "valid" {
 		// Syncthing cannot tell a device that is off from one whose user did
 		// not accept. birdcp on the other device can.

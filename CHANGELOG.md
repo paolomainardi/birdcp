@@ -4,6 +4,11 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+### Added
+
+- `birdcp sync pause` and `birdcp sync resume` stop one folder or all of them for a while.
+- `birdcp sync limit 5MB` limits the speed of sync.
+
 ## [0.5.0] - 2026-12-26
 
 ### Added

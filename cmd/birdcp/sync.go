@@ -29,7 +29,10 @@ const syncSynopsis = `sync [list] [-json]                        what is in sync
        birdcp sync [-wait <time>] <folder> <device>:     keep a folder the same on another device
        birdcp sync accept [options] [name] [folder]      accept a request
        birdcp sync decline <name>                        refuse a request
-       birdcp sync stop <folder>                         stop, and keep the files`
+       birdcp sync stop <folder>                         stop, and keep the files
+       birdcp sync pause [folder]                        stop for a while, one folder or all
+       birdcp sync resume [folder]                       go on after a pause
+       birdcp sync limit [<speed>|off]                   limit the speed, for example 5MB per second`
 
 type syncOptions struct {
 	json *bool
@@ -74,6 +77,10 @@ func runSync(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 			return runSyncDecline(store, args[1:], stdout, stderr)
 		case "stop":
 			return runSyncStop(ctx, store, args[1:], stdout, stderr)
+		case "pause", "resume":
+			return runSyncPause(ctx, store, args[1:], args[0] == "pause", stdout, stderr)
+		case "limit":
+			return runSyncLimit(ctx, store, args[1:], stdout, stderr)
 		}
 	}
 	fs := newFlags(syncSynopsis, stderr)
@@ -176,7 +183,10 @@ func startSync(ctx context.Context, store *syncing.Store, folder, device string,
 		out.OK("Asked " + d.Name + " to sync " + name + about)
 		out.Hint("on " + d.Name + ", run `birdcp sync accept`")
 	}
-	if *opts.wait == 0 && (!out.Live || !errOut.Live) {
+	if *opts.wait == 0 && (!out.Live || !errOut.Live || known.Paused) {
+		if known.Paused {
+			hintPaused(out, known)
+		}
 		return nil
 	}
 	if *opts.wait > 0 {
@@ -246,7 +256,7 @@ func followSync(ctx context.Context, store *syncing.Store, id, device string, er
 			row.State = syncing.Starting
 		}
 		switch row.State {
-		case syncing.InSync, syncing.NotShared, syncing.Problem:
+		case syncing.InSync, syncing.NotShared, syncing.Problem, syncing.Paused, syncing.PausedThere:
 			return row, nil, nil
 		case syncing.Asked:
 			spin("Waiting for you to accept on " + device + ". Ctrl+C keeps the request")
@@ -364,6 +374,8 @@ type syncJSON struct {
 	Problem  string           `json:"problem,omitempty"`
 	Folders  []syncing.Status `json:"folders"`
 	Requests []requestJSON    `json:"requests"`
+	// Limit is in bytes per second, for each direction.
+	Limit int64 `json:"limitBytesPerSecond,omitzero"`
 }
 
 func printSync(ctx context.Context, store *syncing.Store, asJSON bool, stdout io.Writer) error {
@@ -378,7 +390,7 @@ func printSync(ctx context.Context, store *syncing.Store, asJSON bool, stdout io
 	}
 	waiting := offers(st)
 	if asJSON {
-		out := syncJSON{Folders: rows, Requests: []requestJSON{}}
+		out := syncJSON{Folders: rows, Requests: []requestJSON{}, Limit: st.Limit}
 		if out.Folders == nil {
 			out.Folders = []syncing.Status{}
 		}
@@ -408,6 +420,10 @@ func printSync(ctx context.Context, store *syncing.Store, asJSON bool, stdout io
 		u.Line()
 	}
 	printSyncRows(u, rows)
+	if st.Limit > 0 && len(rows) > 0 {
+		u.Line()
+		printLimit(u, st.Limit)
+	}
 	if len(waiting) > 0 {
 		if len(rows) > 0 {
 			u.Line()
@@ -445,6 +461,10 @@ func printSyncRow(u *ui.UI, r syncing.Status, folders, names int) {
 		text = "connecting"
 	case syncing.NotShared:
 		mark, text = u.Yellow("!"), "declined or stopped on "+r.Device
+	case syncing.Paused:
+		mark, text = u.Yellow("‖"), "paused"
+	case syncing.PausedThere:
+		mark, text = u.Yellow("‖"), "paused on "+r.Device
 	case syncing.Problem:
 		mark, text = u.Yellow("!"), count(len(r.Problems), "problem")
 	}
@@ -602,7 +622,15 @@ func acceptOne(ctx context.Context, store *syncing.Store, o offer, merge, termin
 		return err
 	}
 	out.OK(out.Bold(ui.Clean(f.Name())) + " syncs with " + o.From.Device + " in " + ui.Clean(shortDir(f.Path)))
+	if f.Paused {
+		hintPaused(out, f)
+	}
 	return nil
+}
+
+// hintPaused is for a folder that gets one more device while it is paused.
+func hintPaused(out *ui.UI, f syncing.Folder) {
+	out.Hint("it is paused: run `birdcp sync resume " + syncing.Quote(f.Path) + "` to go on")
 }
 
 func pickOffer(list []offer, name string) (offer, error) {

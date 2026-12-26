@@ -83,11 +83,12 @@ func candidates(args []string, list func() []devices.Device) []string {
 	case "sync":
 		if len(words) == 1 && !strings.HasPrefix(current, "-") {
 			return []string{
-				"list\tshow the folders in sync, and the requests", "accept\taccept a request", "decline\trefuse a request", "stop\tstop syncing a folder, and keep the files", completeFiles,
+				"list\tshow the folders in sync, and the requests", "accept\taccept a request", "decline\trefuse a request", "stop\tstop syncing a folder, and keep the files",
+				"pause\tstop for a while, one folder or all", "resume\tgo on after a pause", "limit\tlimit the speed of sync", completeFiles,
 			}
 		}
 		syncCommand = "sync"
-		if len(words) > 1 && slices.Contains([]string{"list", "accept", "decline", "stop"}, words[1]) {
+		if len(words) > 1 && slices.Contains([]string{"list", "accept", "decline", "stop", "pause", "resume", "limit"}, words[1]) {
 			syncCommand, words = words[1], words[1:]
 		}
 		switch syncCommand {
@@ -181,7 +182,8 @@ func deviceCandidates(list []devices.Device, end string) []string {
 	return out
 }
 
-// syncCandidates offers the folders to stop, or the requests to answer.
+// syncCandidates offers the folders to stop, pause or resume, or the requests
+// to answer.
 func syncCandidates(command string) []string {
 	store, err := syncing.DefaultStore()
 	if err != nil {
@@ -192,9 +194,14 @@ func syncCandidates(command string) []string {
 		return nil
 	}
 	var out []string
-	if command == "stop" {
+	switch command {
+	case "limit":
+		return []string{"off\tremove the limit", "1MB\t1 MB per second", "5MB\t5 MB per second"}
+	case "stop", "pause", "resume":
 		for _, f := range st.Folders {
-			out = append(out, f.Path+"\tin sync with "+f.Peers[0].Device)
+			if command == "stop" || f.Paused == (command == "resume") {
+				out = append(out, f.Path+"\tin sync with "+f.Peers[0].Device)
+			}
 		}
 		return out
 	}
