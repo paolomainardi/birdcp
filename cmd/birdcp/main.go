@@ -273,6 +273,9 @@ func runLogin(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	}
 	u := ui.New(stdout)
 	before, _ := loadSnapshot()
+	if before != nil && checkSignIn(before, st) != nil {
+		before = nil // for another network, or without this device
+	}
 	if before != nil {
 		u.Line("You are signed in as ", u.Bold(ui.Clean(before.Owner)), ". Signing in again updates the list of your devices.")
 		u.Line()

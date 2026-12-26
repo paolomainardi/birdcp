@@ -71,6 +71,9 @@ func readReport(ctx context.Context) (*statusReport, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	if err == nil && !st.Management.Connected {
+		err = devices.ErrNoManagement
+	}
 	r.NetBird, r.connection = err == nil, fix(err)
 
 	snap, err := loadSnapshot()
@@ -89,21 +92,26 @@ func readReport(ctx context.Context) (*statusReport, error) {
 	// The service holds a lock while it listens. A Mac cannot connect to its own
 	// NetBird address, so trying the port would not tell.
 	r.Receiving = fix(store.CheckService()) == nil
-	saved, err := store.Load()
+	ask := newAsker()
+	saved, err := currentRequests(ctx, store, ask.state)
 	if err != nil {
 		return nil, err
 	}
-	rows, _, err := store.Status(ctx, newAsker().state, nil)
+	rows, _, err := store.Status(ctx, ask.state, nil)
 	if err != nil {
 		return nil, err
 	}
-	bad := map[string]bool{}
+	folders := map[string]bool{} // in sync with every device
 	for _, row := range rows {
-		if row.State != syncing.InSync {
-			bad[row.ID] = true
+		ok, seen := folders[row.ID]
+		folders[row.ID] = (ok || !seen) && row.State == syncing.InSync
+	}
+	for _, ok := range folders {
+		if ok {
+			r.InSync++
 		}
 	}
-	r.Folders, r.InSync, r.Requests = len(saved.Folders), len(saved.Folders)-len(bad), len(saved.Requests)
+	r.Folders, r.Requests = len(folders), len(saved.Requests)
 	r.Ready = r.NetBird && r.SignedIn && r.Receiving
 	return r, nil
 }

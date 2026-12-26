@@ -38,6 +38,9 @@ type Snapshot struct {
 // ErrNoSnapshot means `birdcp login` has not run on this device.
 var ErrNoSnapshot = errors.New("no device list yet: run `birdcp login`")
 
+// ErrNoManagement means NetBird cannot learn that a device was removed.
+var ErrNoManagement = errors.New("NetBird has lost its management server: run `netbird status` to see why")
+
 // DefaultPath is where the snapshot is stored.
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()
@@ -129,7 +132,7 @@ func (s *Snapshot) Verify(st *netbird.Status, d Device) error {
 	}
 	// Without it, the client does not learn that a device was removed.
 	if !st.Management.Connected {
-		return errors.New("NetBird has lost its management server: check `netbird status`")
+		return ErrNoManagement
 	}
 	p, ok := st.Peer(d.IP)
 	if !ok {

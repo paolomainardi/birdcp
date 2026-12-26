@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -49,8 +50,17 @@ func TestStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	status(errFailed, "✗ signed in to another NetBird network", "birdcp login")
+	netbird := filepath.Join(os.Getenv("HOME"), "bin", "netbird")
+	script, err := os.ReadFile(netbird)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(netbird, bytes.Replace(script, []byte(`"connected":true`), []byte(`"connected":false`), 1), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	status(errFailed, "✗ NetBird has lost its management server", "netbird status")
 	t.Setenv("PATH", "/nowhere")
-	status(errFailed, "netbird command is not installed")
+	status(errFailed, "netbird command is not installed", "→ see https://docs.netbird.io")
 }
 
 func TestDaysAgo(t *testing.T) {
