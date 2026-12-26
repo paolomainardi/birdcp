@@ -4,6 +4,14 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+### Added
+
+- `birdcp report.pdf desktop: laptop:` sends to several devices, and `all:` to every other device that is ready.
+
+### Changed
+
+- A file whose name ends in `:` needs `./` in front when it comes just before the device.
+
 ## [0.5.0] - 2026-12-26
 
 ### Added

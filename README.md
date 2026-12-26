@@ -77,6 +77,8 @@ Write the files first, then the device with a `:`, as with `scp`.
 birdcp report.pdf notes.txt desktop:   # several files
 birdcp -r photos desktop:              # a folder
 birdcp photo.png desk:                 # part of the name is enough
+birdcp report.pdf desktop: laptop:     # several devices
+birdcp report.pdf all:                 # every other device that is ready
 ```
 
 Files land in `~/Downloads/birdcp`, and a notification says so. A second `notes.pdf` becomes `notes (1).pdf`.
