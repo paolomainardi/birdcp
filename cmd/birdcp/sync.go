@@ -27,6 +27,7 @@ import (
 
 const syncSynopsis = `sync [list] [-json]                        what is in sync, and what waits for you
        birdcp sync [-wait <time>] <folder> <device>:     keep a folder the same on another device
+       birdcp sync -one-way <folder> <device>:           only send, changes there do not come back
        birdcp sync accept [options] [name] [folder]      accept a request
        birdcp sync decline <name>                        refuse a request
        birdcp sync conflicts [-json] [folder]            files that both devices changed
@@ -39,14 +40,15 @@ const syncSynopsis = `sync [list] [-json]                        what is in sync
        birdcp sync limit [<speed>|off]                   limit the speed, for example 5MB per second`
 
 type syncOptions struct {
-	json *bool
-	wait *time.Duration
+	json, oneWay *bool
+	wait         *time.Duration
 }
 
 func syncFlags(fs *flag.FlagSet) syncOptions {
 	return syncOptions{
-		json: fs.Bool("json", false, "print the state as JSON, for scripts and agents"),
-		wait: fs.Duration("wait", 0, "wait up to this `time` until the folder is in sync, for example 10m"),
+		json:   fs.Bool("json", false, "print the state as JSON, for scripts and agents"),
+		oneWay: fs.Bool("one-way", false, "only send: changes on the other device stay there"),
+		wait:   fs.Duration("wait", 0, "wait up to this `time` until the folder is in sync, for example 10m"),
 	}
 }
 
@@ -108,10 +110,14 @@ func runSync(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		if args[0] == "list" {
 			return printSync(ctx, store, *opts.json, stdout)
 		}
+		command := "birdcp sync"
+		if *opts.oneWay {
+			command += " -one-way"
+		}
 		if device, ok := strings.CutSuffix(args[0], ":"); ok {
-			printError(ui.New(stderr), fmt.Errorf("the folder is missing: run `birdcp sync <folder> %s:`", device))
+			printError(ui.New(stderr), fmt.Errorf("the folder is missing: run `%s <folder> %s:`", command, device))
 		} else {
-			printError(ui.New(stderr), fmt.Errorf("the device is missing: run `birdcp sync %s <device>:`", args[0]))
+			printError(ui.New(stderr), fmt.Errorf("the device is missing: run `%s %s <device>:`", command, args[0]))
 		}
 		return errUsage
 	case 2:
@@ -142,6 +148,11 @@ func startSync(ctx context.Context, store *syncing.Store, folder, device string,
 		return err
 	}
 	known, again := saved.Find(folder)
+	if again {
+		if err := checkMode(known, *opts.oneWay); err != nil {
+			return err
+		}
+	}
 	id, path := known.ID, known.Path
 	if !again {
 		if path, err = store.CheckFolder(folder); err != nil {
@@ -149,7 +160,11 @@ func startSync(ctx context.Context, store *syncing.Store, folder, device string,
 		}
 		id = strings.ToLower(rand.Text()[:16])
 	}
-	if err := store.CheckService(); err != nil {
+	check, share := store.CheckService, store.Share
+	if *opts.oneWay {
+		check, share = store.CheckOneWay, store.ShareOneWay
+	}
+	if err := check(); err != nil {
 		return err
 	}
 	own, err := store.Prepare(ctx)
@@ -157,8 +172,13 @@ func startSync(ctx context.Context, store *syncing.Store, folder, device string,
 		return err
 	}
 	// Before the folder is read: this one can be off, or too old.
-	if _, err := client.SyncState(ctx, id); err != nil {
+	there, err := client.SyncState(ctx, id)
+	if err != nil {
 		return err
+	}
+	tooOld := fmt.Errorf("birdcp on %s is too old to sync one way: run `birdcp service install` there after you update it", d.Name)
+	if *opts.oneWay && !there.OneWay {
+		return tooOld
 	}
 	out, errOut := ui.New(stdout), ui.New(stderr)
 	stop := func() {}
@@ -171,28 +191,38 @@ func startSync(ctx context.Context, store *syncing.Store, folder, device string,
 		return err
 	}
 	answer, err := client.AskSync(ctx, syncing.Request{
-		ID: id, Name: filepath.Base(path), Dir: syncing.BelowHome(path), Files: files, Size: size,
+		ID: id, Name: filepath.Base(path), Dir: syncing.BelowHome(path), Files: files, Size: size, OneWay: *opts.oneWay,
 		From: syncing.Peer{SyncthingID: own},
 	})
 	if missing, ok := errors.AsType[*syncing.MissingError](err); ok {
 		missing.Device, missing.Install = d.Name, ui.Clean(missing.Install)
 	}
+	if errors.Is(err, syncing.ErrMode) {
+		err = fmt.Errorf("%s already syncs this folder in another direction: run `birdcp sync stop <folder>` on both devices first", d.Name)
+	}
 	if errors.Is(err, syncing.ErrTooMany) {
 		err = fmt.Errorf("%s has too many requests waiting: run `birdcp sync accept` or `birdcp sync decline` there", d.Name)
+	}
+	if err == nil && *opts.oneWay && !answer.OneWay {
+		err = tooOld
 	}
 	if err != nil {
 		return err
 	}
-	if err := store.Share(id, path, syncing.Peer{Device: d.Name, SyncthingID: answer.SyncthingID}); err != nil {
+	if err := share(id, path, syncing.Peer{Device: d.Name, SyncthingID: answer.SyncthingID}); err != nil {
 		return err
 	}
 	name := out.Bold(filepath.Base(path))
 	about := out.Dim("    " + contents(files, size))
 	accepted := answer.State == syncing.Accepted
+	syncs, way := " syncs with ", ""
+	if *opts.oneWay {
+		syncs, way = " syncs one way to ", " one way"
+	}
 	if accepted {
-		out.OK(name + " syncs with " + d.Name + about)
+		out.OK(name + syncs + d.Name + about)
 	} else {
-		out.OK("Asked " + d.Name + " to sync " + name + about)
+		out.OK("Asked " + d.Name + " to sync " + name + way + about)
 		out.Hint("on " + d.Name + ", run `birdcp sync accept`")
 	}
 	if *opts.wait == 0 && (!out.Live || !errOut.Live || known.Paused) {
@@ -207,6 +237,21 @@ func startSync(ctx context.Context, store *syncing.Store, folder, device string,
 		defer cancel()
 	}
 	return waitInSync(ctx, store, id, d.Name, *opts.wait > 0, out, errOut)
+}
+
+// checkMode refuses to change the direction of a folder that already syncs. All
+// its devices have the same one.
+func checkMode(f syncing.Folder, oneWay bool) error {
+	name, path := ui.Clean(f.Name()), syncing.Quote(f.Path)
+	switch {
+	case f.Mode == syncing.ReceiveOnly:
+		return fmt.Errorf("%s only receives here, one way from %s: run `birdcp sync -one-way` there to send it to more devices", name, f.Peers[0].Device)
+	case oneWay && f.Mode != syncing.SendOnly:
+		return fmt.Errorf("%s syncs both ways: run `birdcp sync stop %s`, also on %s, then ask again", name, path, f.Peers[0].Device)
+	case !oneWay && f.Mode == syncing.SendOnly:
+		return fmt.Errorf("%s syncs one way: run `birdcp sync -one-way %s <device>:`, or stop it on both devices first to sync both ways", name, path)
+	}
+	return nil
 }
 
 // waitInSync follows one folder until both devices have the same files.
@@ -299,12 +344,12 @@ type asker struct {
 
 func newAsker() *asker { return &asker{clients: map[string]*send.Client{}} }
 
-func (a *asker) state(ctx context.Context, device, id string) (string, error) {
+func (a *asker) state(ctx context.Context, device, id string) (syncing.Answer, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	client, err := a.client(ctx, device)
 	if err != nil {
-		return "", err
+		return syncing.Answer{}, err
 	}
 	return client.SyncState(ctx, id)
 }
@@ -352,8 +397,8 @@ func currentRequests(ctx context.Context, store *syncing.Store, ask syncing.AskD
 	for i, r := range st.Requests {
 		if time.Since(r.At) > settled {
 			wg.Go(func() {
-				state, err := ask(ctx, r.From.Device, r.ID)
-				cancelled[i] = err == nil && state == syncing.Unknown
+				answer, err := ask(ctx, r.From.Device, r.ID)
+				cancelled[i] = err == nil && answer.State == syncing.Unknown
 			})
 		}
 	}
@@ -372,13 +417,15 @@ func currentRequests(ctx context.Context, store *syncing.Store, ask syncing.AskD
 }
 
 type requestJSON struct {
-	Name     string `json:"name"`
-	From     string `json:"from"`
-	Files    int    `json:"files"`
-	Size     int64  `json:"size"`
-	Folder   string `json:"folder"`
-	HasFiles bool   `json:"folderHasFiles"`
-	Fix      string `json:"fix"`
+	Name string `json:"name"`
+	From string `json:"from"`
+	// Mode is receive-only when the other device only sends.
+	Mode     syncing.Mode `json:"mode"`
+	Files    int          `json:"files"`
+	Size     int64        `json:"size"`
+	Folder   string       `json:"folder"`
+	HasFiles bool         `json:"folderHasFiles"`
+	Fix      string       `json:"fix"`
 }
 
 type syncJSON struct {
@@ -412,7 +459,7 @@ func printSync(ctx context.Context, store *syncing.Store, asJSON bool, stdout io
 		}
 		for _, o := range waiting {
 			out.Requests = append(out.Requests, requestJSON{
-				Name: o.Name, From: o.From.Device, Files: o.Files, Size: o.Size, Folder: o.target, HasFiles: o.hasFiles,
+				Name: o.Name, From: o.From.Device, Mode: o.Mode(), Files: o.Files, Size: o.Size, Folder: o.target, HasFiles: o.hasFiles,
 				Fix: "ask the user, then run `birdcp sync accept -from " + o.From.Device + " " + syncing.Quote(o.Name) + "`",
 			})
 		}
@@ -485,6 +532,18 @@ func printSyncRow(u *ui.UI, r syncing.Status, folders, names int) {
 	case syncing.Problem:
 		mark, text = u.Yellow("!"), count(len(r.Problems), "problem")
 	}
+	switch r.Mode {
+	case syncing.SendOnly:
+		text += ", one way to " + r.Device
+		if r.Changed > 0 {
+			text += ", " + strconv.Itoa(r.Changed) + " changed there"
+		}
+	case syncing.ReceiveOnly:
+		text += ", one way from " + r.Device
+		if r.Changed > 0 {
+			text += ", " + strconv.Itoa(r.Changed) + " changed here"
+		}
+	}
 	u.Line(mark, " ", u.Bold(ui.Pad(folder, folders)), "  ", ui.Pad(r.Device, names), "  ", text)
 	const shown = 5
 	for i, p := range r.Problems {
@@ -537,6 +596,9 @@ func printOffers(u *ui.UI, list []offer) {
 	names = min(names, maxNameWidth)
 	for i, o := range list {
 		where := u.Dim("→ ") + ui.Clean(shortDir(o.target))
+		if o.OneWay {
+			where += "  " + u.Accent("one way, from "+o.From.Device)
+		}
 		if o.hasFiles {
 			where += "  " + u.Yellow("already has files")
 		}
@@ -617,13 +679,22 @@ func acceptOne(ctx context.Context, store *syncing.Store, o offer, merge, termin
 	if free, err := syncing.FreeSpace(o.target); err == nil && o.Size > free {
 		return fmt.Errorf("it needs %s and the disk has %s free", ui.Size(o.Size), ui.Size(free))
 	}
+	if o.OneWay {
+		if err := store.CheckOneWay(); err != nil {
+			return err
+		}
+	}
 	f, err := store.Accept(o.Request, o.target, merge)
 	if errors.Is(err, syncing.ErrHasFiles) {
 		where := ui.Clean(shortDir(o.target))
 		if !terminal {
 			return fmt.Errorf("%s already has files, and they would be mixed with the ones of %s: add -merge if that is right, or choose another folder", where, o.From.Device)
 		}
-		out.Warn(where + " already has files. They will be mixed with the ones of " + o.From.Device + ", on both devices.")
+		on := "on both devices"
+		if o.OneWay {
+			on = "only here"
+		}
+		out.Warn(where + " already has files. They will be mixed with the ones of " + o.From.Device + ", " + on + ".")
 		answer, err := prompt(ctx, out, in, "Mix them? [y/N] ")
 		if err != nil {
 			return err
@@ -638,7 +709,11 @@ func acceptOne(ctx context.Context, store *syncing.Store, o offer, merge, termin
 	if err != nil {
 		return err
 	}
-	out.OK(out.Bold(ui.Clean(f.Name())) + " syncs with " + o.From.Device + " in " + ui.Clean(shortDir(f.Path)))
+	syncs := " syncs with "
+	if o.OneWay {
+		syncs = " syncs one way from "
+	}
+	out.OK(out.Bold(ui.Clean(f.Name())) + syncs + o.From.Device + " in " + ui.Clean(shortDir(f.Path)))
 	if f.Paused {
 		hintPaused(out, f)
 	}
@@ -670,7 +745,12 @@ func pickOffer(list []offer, name string) (offer, error) {
 func chooseOffers(ctx context.Context, out *ui.UI, in *bufio.Reader, list []offer) ([]offer, error) {
 	printOffers(out, list)
 	out.Line()
-	out.Line(out.Dim("Changes and deletions go both ways. Removed files are kept for 30 days."))
+	if slices.ContainsFunc(list, func(o offer) bool { return !o.OneWay }) {
+		out.Line(out.Dim("Changes and deletions go both ways. Removed files are kept for 30 days."))
+	}
+	if slices.ContainsFunc(list, func(o offer) bool { return o.OneWay }) {
+		out.Line(out.Dim("One way: changes and deletions only come here, and yours stay here."))
+	}
 	question := "Which ones? [all, 1 2, none] "
 	if len(list) == 1 {
 		question = "Sync it? [y/N] "

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/paolomainardi/birdcp/internal/syncing"
 )
 
 func TestSyncIgnore(t *testing.T) {
@@ -57,5 +59,22 @@ func TestSyncIgnore(t *testing.T) {
 	}
 	if got := complete(t, "sync", "ignore", ".", "-remove", "/s"); got != "/src/gen /src/*.o" {
 		t.Errorf("completion: %q", got)
+	}
+}
+
+func TestIgnoreInOneWayFolder(t *testing.T) {
+	setup(t)
+	dir := filepath.Join(os.Getenv("HOME"), "photos")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	saveSync(t, func(st *syncing.State) {
+		st.Folders = []syncing.Folder{{ID: "000000000001", Path: dir, Mode: syncing.ReceiveOnly, Peers: []syncing.Peer{{Device: "macbook", SyncthingID: testSyncthingID}}}}
+	})
+	out, err := syncOut(t, "ignore", dir, "raw")
+	for _, want := range []string{"on this device only", "run `birdcp sync ignore` on macbook"} {
+		if err != nil || !strings.Contains(out, want) {
+			t.Errorf("missing %q in (%v):\n%s", want, err, out)
+		}
 	}
 }

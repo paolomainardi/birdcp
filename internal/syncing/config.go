@@ -98,7 +98,7 @@ func (s *Store) render(st State, list []devices.Device, local netip.AddrPort, pe
 	known := map[string]bool{}
 	for _, f := range st.Folders {
 		out := folderXML{
-			ID: f.ID, Label: f.Name(), Path: f.Path, Type: "sendreceive", Paused: f.Paused,
+			ID: f.ID, Label: f.Name(), Path: f.Path, Type: f.Mode.folderType(), Paused: f.Paused,
 			Watch: true, WatchDelay: 1, Rescan: 3600,
 			Devices: []idXML{{st.Identity.SyncthingID}},
 			// The five last versions of a file, for up to 30 days.

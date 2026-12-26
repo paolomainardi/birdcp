@@ -65,19 +65,23 @@ func (p *pair) start() {
 }
 
 // share syncs the folder "notes" of a with b.
-func (p *pair) share(id string) {
+func (p *pair) share(id string, oneWay bool) {
 	p.t.Helper()
 	ctx := p.t.Context()
 	own, err := p.a.Prepare(ctx)
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	r := Request{ID: id, Name: "notes", Dir: "notes", From: Peer{"macbook", own}}
+	r := Request{ID: id, Name: "notes", Dir: "notes", OneWay: oneWay, From: Peer{"macbook", own}}
 	answer, _, err := p.b.Ask(ctx, r)
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	if err := p.a.Share(r.ID, folder(p.t, "a", "notes"), Peer{"desktop", answer.SyncthingID}); err != nil {
+	share := p.a.Share
+	if oneWay {
+		share = p.a.ShareOneWay
+	}
+	if err := share(r.ID, folder(p.t, "a", "notes"), Peer{"desktop", answer.SyncthingID}); err != nil {
 		p.t.Fatal(err)
 	}
 	if _, err := p.b.Accept(r, filepath.Join(p.root, "b", "notes"), true); err != nil {
@@ -91,7 +95,7 @@ func (p *pair) status(s *Store) Status {
 	if s == p.b {
 		other, me = p.a, "desktop"
 	}
-	rows, _, err := s.Status(p.t.Context(), func(_ context.Context, _, id string) (string, error) { return other.StateFor(me, id) }, nil)
+	rows, _, err := s.Status(p.t.Context(), func(ctx context.Context, _, id string) (Answer, error) { return other.AnswerFor(ctx, me, id) }, nil)
 	if err != nil || len(rows) != 1 {
 		p.t.Fatalf("status: %+v, %v", rows, err)
 	}
@@ -122,7 +126,7 @@ func TestPauseAndLimit(t *testing.T) {
 	const id = "0123456789ab"
 	folder(t, "a", "notes")
 	p.write("a", "one", "1")
-	p.share(id)
+	p.share(id, false)
 	p.waitInSync()
 
 	if err := p.a.SetPaused(t.Context(), id, true); err != nil {

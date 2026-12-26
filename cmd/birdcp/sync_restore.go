@@ -106,7 +106,7 @@ func runSyncRestore(ctx context.Context, store *syncing.Store, args []string, st
 		return errUsage
 	}
 	printVersions(out, *file, others)
-	v, err := chooseVersion(ctx, out, bufio.NewReader(stdin), file.Versions)
+	v, err := chooseVersion(ctx, out, bufio.NewReader(stdin), *file)
 	if err != nil || v == "" {
 		return err
 	}
@@ -227,11 +227,20 @@ func restore(ctx context.Context, store *syncing.Store, k syncing.Kept, id strin
 	return nil
 }
 
+// reach says where a change made here arrives.
+func reach(f syncing.Folder) string {
+	if f.Mode == syncing.ReceiveOnly {
+		return "on this device only"
+	}
+	return "on every device"
+}
+
 func when(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05") }
 
-func chooseVersion(ctx context.Context, out *ui.UI, in *bufio.Reader, list []syncing.Version) (id string, err error) {
+func chooseVersion(ctx context.Context, out *ui.UI, in *bufio.Reader, k syncing.Kept) (id string, err error) {
+	list := k.Versions
 	out.Line()
-	out.Line(out.Dim("It comes back on every device. The file that is there now is kept too."))
+	out.Line(out.Dim("It comes back " + reach(k.Folder) + ". The file that is there now is kept too."))
 	question := "Which one comes back? [1 = the newest, n = none] "
 	if len(list) == 1 {
 		question = "Restore it? [Y/n] "
