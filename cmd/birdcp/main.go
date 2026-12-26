@@ -25,6 +25,7 @@ import (
 	"github.com/paolomainardi/birdcp/internal/bind"
 	"github.com/paolomainardi/birdcp/internal/devices"
 	"github.com/paolomainardi/birdcp/internal/filemenu"
+	"github.com/paolomainardi/birdcp/internal/history"
 	"github.com/paolomainardi/birdcp/internal/inbox"
 	"github.com/paolomainardi/birdcp/internal/login"
 	"github.com/paolomainardi/birdcp/internal/netbird"
@@ -46,6 +47,7 @@ var commandList = []commandHelp{
 	{"status", "", "say whether this device is signed in and ready"},
 	{"devices", "", "list your devices and which are ready"},
 	{"login", "", "sign in and save the list of your devices"},
+	{"history", "[<device>:]", "show what this device received"},
 	{"sync", "<folder> <device>:", "keep a folder the same on another device"},
 	{"receive", "", "receive files until stopped"},
 	{"service", "install|uninstall", "receive files in the background"},
@@ -150,6 +152,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// It also has a device at the end. A file called "sync" is "./sync".
 	if args[0] == "sync" {
 		return runSync(ctx, args[1:], os.Stdin, stdout, stderr)
+	}
+	// A device at the end of it is a filter.
+	if args[0] == "history" {
+		return runHistory(args[1:], stdout, stderr)
 	}
 	// A device at the end makes it a copy, even of a file called "devices".
 	if strings.HasSuffix(args[len(args)-1], ":") {
@@ -660,8 +666,16 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	defer in.Close()
 	srv := &receive.Server{Inbox: in, Dir: shortDir(*opts.inbox), Log: log, MaxSize: *opts.maxSize, Authorize: authorize}
-	if !*opts.noNotify {
-		srv.Received = func(a receive.Arrival) {
+	received, err := history.Default()
+	if err != nil {
+		return err
+	}
+	srv.Received = func(a receive.Arrival) {
+		// What arrived is safe, so a problem here is only for the log.
+		if err := received.Add(entry(a, *opts.inbox)); err != nil {
+			log.Warn("could not write the history", "error", err)
+		}
+		if !*opts.noNotify {
 			go notify.Send(context.WithoutCancel(ctx), arrivalNote(a, *opts.inbox))
 		}
 	}
@@ -684,14 +698,19 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 }
 
 func arrivalNote(a receive.Arrival, dir string) notify.Note {
-	n := notify.Note{Title: "File from " + a.From.Name, Message: a.Name}
+	n := notify.Note{Title: "File from " + a.From.Name, Message: a.Name, Path: arrivalPath(a, dir)}
 	if a.Folder {
 		n.Title, n.Message = "Folder from "+a.From.Name, a.Name+", "+count(a.Files, "file")
 	}
-	if dir, err := absPath(dir); err == nil {
-		n.Path = filepath.Join(dir, a.Name)
-	}
 	return n
+}
+
+func arrivalPath(a receive.Arrival, dir string) string {
+	if abs, err := absPath(dir); err == nil {
+		dir = abs
+	}
+	// Join would clean the path, and "link/../x" can be another directory.
+	return strings.TrimRight(dir, "/") + "/" + a.Name
 }
 
 // shortDir writes the home directory as "~".

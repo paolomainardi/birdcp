@@ -82,7 +82,7 @@ birdcp report.pdf all:                 # every other device that is ready
 pg_dump db | birdcp - desktop:db.sql   # the output of a command
 ```
 
-Files land in `~/Downloads/birdcp`, and a notification says so. A second `notes.pdf` becomes `notes (1).pdf`.
+Files land in `~/Downloads/birdcp`, and a notification says so. A second `notes.pdf` becomes `notes (1).pdf`. `birdcp history` shows what arrived and from which device.
 
 If a copy stops halfway, run it again. A file over 1 MB continues from where it stopped.
 

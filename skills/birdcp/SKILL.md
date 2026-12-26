@@ -36,6 +36,10 @@ If a file of 1 MiB or more stops halfway, send that file again: it continues whe
 
 A folder marked `!` and `incomplete` misses the files listed above it. Send the whole folder again: it arrives complete under a new name, such as `photos (1)`, and the incomplete one stays until the user removes it. Sending only the missing files puts them at the top of the inbox, outside the folder.
 
+## See what arrived
+
+`birdcp history -json` lists what this device received, the newest first: `time`, `device`, `name`, `kind`, `files`, `size` and `path`. `exists` is false when the user moved or deleted it. It shows 20 entries; `-n 0` shows all, and `birdcp history -json macbook:` only those from one device. Use it to find "the file I just sent from my laptop" instead of guessing in the inbox.
+
 ## Keep a folder in sync
 
 Use `sync` when the user wants a folder to stay the same on two devices, and a copy when they want to send it once.

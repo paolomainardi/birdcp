@@ -76,6 +76,8 @@ func candidates(args []string, list func() []devices.Device) []string {
 		portFlag(fs)
 	case "status":
 		fs.Bool("json", false, "print the state as JSON, for scripts and agents")
+	case "history":
+		historyFlags(fs)
 	case "receive":
 		_, _ = receiveFlags(fs)
 	case "login":
@@ -154,6 +156,11 @@ func candidates(args []string, list func() []devices.Device) []string {
 	switch {
 	case strings.HasPrefix(current, "-"):
 		return flagCandidates(fs)
+	case command == "history":
+		if positional > 0 {
+			return nil
+		}
+		return deviceCandidates(list(), ":")
 	case syncCommand == "list":
 		return nil
 	case syncCommand == "accept" && positional == 1:
