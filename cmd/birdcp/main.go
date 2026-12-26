@@ -58,11 +58,12 @@ func printHelp(w io.Writer) {
 	u.Line(u.Bold("birdcp"), " copies files between your own NetBird devices.")
 	u.Line()
 	u.Line(u.Bold("Copy"))
-	u.Line("  ", u.Accent("birdcp"), " ", u.Dim("[-r] <file>... <device>:"))
+	u.Line("  ", u.Accent("birdcp"), " ", u.Dim("[-r] <file>... <device>:..."))
 	u.Line()
 	u.Line("  birdcp photo.png desktop:         one file")
 	u.Line("  birdcp *.pdf notes.txt desk:      many files, and a part of the device name")
 	u.Line("  birdcp -r photos 100.90.1.3:      a folder, and a NetBird address")
+	u.Line("  birdcp photo.png desktop: laptop: several devices, or all: for every one")
 	u.Line()
 	u.Line(u.Bold("Commands"))
 	for _, c := range commandList {
@@ -326,50 +327,25 @@ func runDevices(ctx context.Context, args []string, stdout, stderr io.Writer) er
 }
 
 func printDevices(ctx context.Context, u *ui.UI, snap *devices.Snapshot, st *netbird.Status, port uint16) error {
-	local, err := st.LocalAddr()
+	states, err := deviceStates(ctx, snap, st, port)
 	if err != nil {
 		return err
 	}
-	type row struct {
-		mark, state string
-		dim         bool
-	}
-	rows := make([]row, len(snap.Devices))
-	var wg sync.WaitGroup
 	width := 0
-	for i, d := range snap.Devices {
+	for _, d := range snap.Devices {
 		width = max(width, len(d.Name))
-		wg.Go(func() {
-			peer, ok := st.Peer(d.IP)
-			switch {
-			case d.IP == local:
-				rows[i] = row{mark: u.Accent("●"), state: "this device"}
-			case isPhone(d.OS):
-				rows[i] = row{mark: u.Dim("○"), state: "phones are not supported yet", dim: true}
-			case !ok || snap.Verify(st, d) != nil:
-				rows[i] = row{mark: u.Dim("○"), state: "not reachable", dim: true}
-			default:
-				err := probe(ctx, local, netip.AddrPortFrom(d.IP, port))
-				switch {
-				case err == nil:
-					rows[i] = row{mark: u.Green("●"), state: u.Green("ready")}
-				case errors.Is(err, syscall.ECONNREFUSED):
-					rows[i] = row{mark: u.Yellow("●"), state: "online, birdcp is not running"}
-				case peer.Connected():
-					rows[i] = row{mark: u.Yellow("●"), state: "online, birdcp does not answer"}
-				default:
-					rows[i] = row{mark: u.Dim("○"), state: "offline", dim: true}
-				}
-			}
-		})
 	}
-	wg.Wait()
 	for i, d := range snap.Devices {
-		name := ui.Pad(d.Name, width)
-		if rows[i].dim {
-			u.Line(rows[i].mark, " ", u.Dim(name+"  "+rows[i].state))
-		} else {
-			u.Line(rows[i].mark, " ", u.Bold(name), "  ", rows[i].state)
+		name, text := ui.Pad(d.Name, width), states[i].text
+		switch states[i].kind {
+		case away:
+			u.Line(u.Dim("○"), " ", u.Dim(name+"  "+text))
+		case online:
+			u.Line(u.Yellow("●"), " ", u.Bold(name), "  ", text)
+		case ready:
+			u.Line(u.Green("●"), " ", u.Bold(name), "  ", u.Green(text))
+		case thisDevice:
+			u.Line(u.Accent("●"), " ", u.Bold(name), "  ", text)
 		}
 	}
 	return nil
@@ -391,7 +367,7 @@ func probe(ctx context.Context, local netip.Addr, addr netip.AddrPort) error {
 }
 
 func runCopy(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	fs := newFlags("[options] <file>... <device>:", stderr)
+	fs := newFlags("[options] <file>... <device>:...", stderr)
 	port := portFlag(fs)
 	recursive := recursiveFlag(fs)
 	args, err := parseMixed(fs, args)
@@ -402,8 +378,7 @@ func runCopy(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		fs.Usage()
 		return errUsage
 	}
-	paths := args[:len(args)-1]
-	device, err := target(args)
+	paths, names, err := splitTargets(args)
 	if err != nil {
 		printError(ui.New(stderr), err)
 		return errUsage
@@ -412,16 +387,19 @@ func runCopy(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err != nil {
 		return err
 	}
-	d, err := findDevice(snap, device)
-	if err != nil {
-		return err
+	if err := checkPaths(snap, paths); err != nil {
+		printError(ui.New(stderr), err)
+		return errUsage
 	}
-	client, err := newClient(snap, st, d, *port)
+	to, skipped, err := findTargets(ctx, snap, st, names, *port)
+	for _, s := range skipped {
+		ui.New(stdout).Warn("Skipped " + s)
+	}
 	if err != nil {
 		return err
 	}
 	defer announceUpdate(ctx, stdout, stderr)
-	return sendAll(ctx, client, d.Name, paths, *recursive, ui.New(stdout), ui.New(stderr))
+	return sendToEach(ctx, to, paths, *recursive, stdout, stderr)
 }
 
 // findDevice returns the only device a name can mean.
@@ -465,54 +443,45 @@ func newClient(snap *devices.Snapshot, st *netbird.Status, d devices.Device, por
 	}), nil
 }
 
-// target reads the device from the last argument, written as "device:".
-func target(args []string) (string, error) {
-	last := args[len(args)-1]
-	device, ok := strings.CutSuffix(last, ":")
-	_, statErr := os.Stat(last)
-	host, dir, colon := strings.Cut(last, ":")
-	switch {
-	case ok && device == "":
-		return "", errors.New("the device name is missing before \":\": run `birdcp devices` to list them")
-	case ok && len(args) == 1:
-		return "", fmt.Errorf("nothing to copy: run `birdcp <file> %s`", last)
-	case ok:
-		return device, nil
-	case len(args) == 1 && statErr != nil:
-		return "", fmt.Errorf("unknown command %q: run `birdcp help`", last)
-	case statErr != nil && colon:
-		return "", fmt.Errorf("the other device chooses where files land, so %q cannot be used: run `birdcp <file> %s:`", dir, host)
-	case statErr != nil:
-		return "", fmt.Errorf("the device needs a \":\" at the end: run `birdcp <file> %s:`", last)
-	}
-	return "", fmt.Errorf("the device is missing: run `birdcp %s <device>:`", filepath.Base(last))
-}
-
 const maxNameWidth = 40
 
-func sendAll(ctx context.Context, client *send.Client, device string, paths []string, recursive bool, out, errOut *ui.UI) error {
+func sendAll(ctx context.Context, to target, paths []string, recursive bool, out, errOut *ui.UI) error {
 	width := 0
 	for _, path := range paths {
 		width = min(max(width, utf8.RuneCountInString(shownName(path))), maxNameWidth)
 	}
-	out.Line(out.Dim("To "), out.Bold(device))
-	failed, dir := false, ""
+	out.Line(out.Dim("To "), out.Bold(to.name))
+	failed, unreachable, dir := false, false, ""
 	for _, path := range paths {
 		name := ui.Pad(ui.Clean(shownName(path)), width)
+		if unreachable {
+			errOut.Fail(name + "  not sent")
+			continue
+		}
 		bar := errOut.Bar(name)
 		start := time.Now()
 		partial := false
-		sent, extra, err := sendOne(ctx, client, path, recursive, bar.Update, func(file string, err error) {
+		fileCtx, giveUp := context.WithCancel(ctx)
+		sent, extra, err := sendOne(fileCtx, to.client, path, recursive, bar.Update, func(file string, err error) {
 			bar.Clear()
 			failed, partial = true, true
+			if to.giveUp && send.Unreachable(err) {
+				unreachable = true
+				giveUp() // the other files of this folder would wait too
+			}
 			printError(errOut, fmt.Errorf("%s  %w", ui.Clean(filepath.Join(shownName(path), file)), err))
 		})
 		bar.Clear()
+		if fileCtx.Err() != nil {
+			err = nil // already printed
+		}
+		giveUp()
 		if ctx.Err() != nil {
 			return errors.New("stopped: copy the unfinished file again to continue it")
 		}
 		if err != nil {
 			failed = true
+			unreachable = to.giveUp && send.Unreachable(err)
 			printError(errOut, fmt.Errorf("%s  %w", name, err))
 			continue
 		}

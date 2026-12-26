@@ -2,6 +2,7 @@
 
 - [Commands](#commands)
 - [Options](#options)
+- [Several devices](#several-devices)
 - [Where files land](#where-files-land)
 - [Notifications](#notifications)
 - [The right-click menu](#the-right-click-menu)
@@ -14,7 +15,7 @@
 
 | Command                              | What it does                                                      |
 | ------------------------------------ | ----------------------------------------------------------------- |
-| `birdcp <file>... <device>:`         | Sends files. Add `-r` for folders                                 |
+| `birdcp <file>... <device>:...`      | Sends files. Add `-r` for folders                                 |
 | `birdcp sync list`                   | Shows the folders in sync. [All the sync commands](sync.md)       |
 | `birdcp status`                      | Says whether this device is signed in and ready, and what is missing |
 | `birdcp devices`                     | Lists your devices and which are ready                            |
@@ -44,6 +45,20 @@ In a script, the output is plain text. The exit code is `0` when everything arri
 | `-no-menu`         | Leaves the file manager alone. Only for `service install`                          |
 
 Each `birdcp service install` replaces the one before, so pass all the options you use. Sync and the right-click menu find only devices on the default port.
+
+## Several devices
+
+```sh
+birdcp report.pdf desktop: laptop:
+birdcp report.pdf all:
+```
+
+- The devices come last, and get the files one after the other.
+- birdcp checks every name first. A wrong one sends nothing.
+- When one device fails, the others still get the files. The exit code is then `1`, and the last lines name the devices to send to again.
+- `all:` is every other device that shows `ready` in `birdcp devices`. It names the ones it skips, and they do not count as failures.
+- If one of your devices is called `all`, `all:` means only that device.
+- A name that ends in `:` is a device. To send a file called `notes:`, write `./notes:`. When both are possible, birdcp asks you to choose and sends nothing.
 
 ## Where files land
 
