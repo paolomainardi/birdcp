@@ -24,7 +24,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before `1.0.0`, a min
 1. Run `just release-pr 0.1.0`. It moves the `[Unreleased]` notes to the new version and opens a pull request.
 2. Merge the pull request when CI passes.
 3. Run `just release-tag 0.1.0`. It waits until CI passes on `main`, on Linux and macOS, then tags it. The tag starts the release workflow.
-4. Do nothing for the packages. The [Homebrew tap](https://github.com/paolomainardi/homebrew-tap) looks for a new release every hour, and the SparkFabrik Arch repository once a day.
+4. Do nothing for the packages. The [Homebrew tap](https://github.com/paolomainardi/homebrew-tap) looks for a new release every 8 hours, and the SparkFabrik Arch repository once a day.
 
 The workflow checks that CI passed on `main` for the tagged commit, then builds the archives, their checksums and SBOMs. It records their provenance and publishes the release with the notes from the changelog. Then it moves the `stable` branch to the release, for tools that follow it, such as skill catalogs. It stops when that is not the case, when the tag is not on `main`, or when the changelog has no notes for the version.
 
