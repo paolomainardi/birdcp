@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const png = "\x89PNG\r\n\x1a\nimage"
+const fakePNG = "\x89PNG\r\n\x1a\nimage"
 
 // fakes makes a PATH with only these scripts, so no test reaches the real
 // clipboard. They keep their files in the returned directory, $T.
@@ -118,13 +118,13 @@ func TestWriteFindsTheSession(t *testing.T) {
 	t.Setenv("WAYLAND_DISPLAY", "wayland-0")
 	t.Setenv("INVOCATION_ID", "1")
 	start := time.Now()
-	if err := write(t.Context(), "linux", Content{PNG, []byte(png)}); err != nil {
+	if err := write(t.Context(), "linux", Content{PNG, []byte(fakePNG)}); err != nil {
 		t.Fatal(err)
 	}
 	if took := time.Since(start); took > 4*time.Second {
 		t.Errorf("waited %s for a tool in the background", took)
 	}
-	if got := written(t, dir, "content"); got != png {
+	if got := written(t, dir, "content"); got != fakePNG {
 		t.Errorf("content %q", got)
 	}
 	if got := written(t, dir, "args"); got != "--type image/png\n" {
@@ -190,14 +190,14 @@ esac`})
 		data string
 		err  error
 	}{
-		"text": {"caffè\n", nil}, "image": {png, nil}, "empty": {"", ErrEmpty}, "secret": {"", ErrSecret}, "file": {"", ErrFile}, "other": {"", ErrOther},
+		"text": {"caffè\n", nil}, "image": {fakePNG, nil}, "empty": {"", ErrEmpty}, "secret": {"", ErrSecret}, "file": {"", ErrFile}, "other": {"", ErrOther},
 	} {
 		t.Setenv("WHAT", what)
 		if c, err := read(t.Context(), "darwin"); !errors.Is(err, want.err) || string(c.Data) != want.data {
 			t.Errorf("%s: %q, %v", what, c.Data, err)
 		}
 	}
-	for kind, c := range map[string]Content{"image": {PNG, []byte(png)}, "text": {Text, []byte("caffè")}} {
+	for kind, c := range map[string]Content{"image": {PNG, []byte(fakePNG)}, "text": {Text, []byte("caffè")}} {
 		if err := write(t.Context(), "darwin", c); err != nil {
 			t.Fatal(err)
 		}
