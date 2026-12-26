@@ -8,6 +8,8 @@ _birdcp() {
     line=${line%%$'\t'*}
     [[ -z $line || $line == :files ]] || COMPREPLY+=("$(printf '%q' "$line")")
   done < <(birdcp __complete "${COMP_WORDS[@]:1:COMP_CWORD}" 2>/dev/null)
+  # A file name follows the ":" when the output of a command is sent.
+  [[ " ${COMP_WORDS[*]} " != *" - "* ]] || compopt -o nospace 2>/dev/null
   # With no match here, "-o default" completes file names.
 }
 complete -o default -F _birdcp birdcp

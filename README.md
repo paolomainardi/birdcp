@@ -81,6 +81,7 @@ birdcp -r photos desktop:              # a folder
 birdcp photo.png desk:                 # part of the name is enough
 birdcp report.pdf desktop: laptop:     # several devices
 birdcp report.pdf all:                 # every other device that is ready
+pg_dump db | birdcp - desktop:db.sql   # the output of a command
 ```
 
 Files land in `~/Downloads/birdcp`, and a notification says so. A second `notes.pdf` becomes `notes (1).pdf`. `birdcp history` shows what arrived and from which device.
