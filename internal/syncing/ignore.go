@@ -1,6 +1,7 @@
 package syncing
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -32,7 +34,7 @@ const (
 	ignoreEnd   = "// birdcp: end"
 )
 
-const maxIgnoreFile = 1 << 20
+const maxIgnoreFile = 64 << 10
 
 // Ignore is what IgnoreFile says.
 type Ignore struct {
@@ -90,7 +92,7 @@ func ReadIgnore(dir string) (Ignore, error) {
 
 func parseIgnore(text string) Ignore {
 	out := Ignore{text: text}
-	n := 0
+	n, known := 0, map[string]bool{}
 	for line := range strings.Lines(text) {
 		n++
 		line = strings.TrimSpace(line)
@@ -100,7 +102,8 @@ func parseIgnore(text string) Ignore {
 		pattern, err := ParsePattern(line)
 		if err != nil {
 			out.Bad = append(out.Bad, BadPattern{n, line, err.Error()})
-		} else if !slices.Contains(out.Patterns, pattern) {
+		} else if !known[pattern] {
+			known[pattern] = true
 			out.Patterns = append(out.Patterns, pattern)
 		}
 	}
@@ -248,6 +251,13 @@ func (i Ignore) Change(dir string, patterns []string, remove bool) (Ignore, erro
 			}
 		}
 	}
+	if len(text) > maxIgnoreFile {
+		return i, errors.New("these are too many patterns: use one with *, in quotes, for many names")
+	}
+	// Another device can have changed the file in the meantime.
+	if now, err := ReadIgnore(dir); err != nil || now.text != i.text {
+		return i, cmp.Or(err, fmt.Errorf("%s has just changed: run the command again", IgnoreFile))
+	}
 	if err := saveIgnore(filepath.Join(dir, IgnoreFile), text); err != nil {
 		return i, err
 	}
@@ -304,12 +314,32 @@ func saveIgnore(path, text string) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// addIgnores reports the lines that cannot be used in the status of a folder.
-func (row *Status) addIgnores() {
+// ignoresTake is how long the engine can need to use new rules.
+const ignoresTake = 3 * time.Second
+
+// addIgnores reports the rules that are not used in the status of a folder.
+func (row *Status) addIgnores(ctx context.Context, running bool) {
+	if _, err := os.ReadDir(row.Folder); err != nil {
+		return // reported already
+	}
 	rules, err := ReadIgnore(row.Folder)
 	problems, fix := rules.Problems(), rules.Fix(row.Folder)
-	if err != nil {
-		problems, fix = []FileProblem{{File: IgnoreFile, Reason: "it cannot be read, so the rules stay as they were"}}, "make "+IgnoreFile+" a text file that you can read, or remove it"
+	switch {
+	case err != nil:
+		problems = []FileProblem{{File: IgnoreFile, Reason: "it cannot be read, so its patterns are not used"}}
+		fix = "make " + IgnoreFile + " a text file that you can read, or remove it"
+	case running:
+		for end := time.Now().Add(ignoresTake); ; time.Sleep(lookEvery / 4) {
+			old, want, err := wantedIgnores(row.Folder)
+			if err == nil && old == want || ctx.Err() != nil {
+				break
+			}
+			if time.Now().After(end) {
+				problems = append(problems, FileProblem{File: IgnoreFile, Reason: "birdcp cannot write " + ownIgnores + " next to it, so its patterns are not used"})
+				fix = cmp.Or(fix, "check the free space, and who owns "+Quote(filepath.Join(row.Folder, ownIgnores)))
+				break
+			}
+		}
 	}
 	if len(problems) == 0 {
 		return
@@ -349,24 +379,40 @@ func withIgnores(old string, patterns []string) []string {
 
 // ignoring is what the engine knows about the rules of a folder: the files as
 // it saw them last, and as they were when it gave them to Syncthing.
-type ignoring struct{ seen, done string }
+type ignoring struct{ seen, done, err string }
 
-// ignore gives the rules of each folder to Syncthing, also before a new folder
-// is read for the first time.
-func (r *runner) ignore(ctx context.Context, st State) {
+// ignore gives the rules of each folder to Syncthing. It returns the folders
+// that can sync: a new one waits until its rules are there, because everything
+// they leave out would sync.
+func (r *runner) ignore(ctx context.Context, folders []Folder) []Folder {
 	now := map[string]ignoring{}
-	for _, f := range st.Folders {
+	var ready []Folder
+	for _, f := range folders {
 		was, known := r.ignoring[f.Path]
 		seen := stamp(filepath.Join(f.Path, IgnoreFile)) + stamp(filepath.Join(f.Path, ownIgnores))
-		// An editor can remove a file and write it again. Without the rules in
-		// between, everything they leave out would sync.
-		if seen != was.done && (!known || seen == was.seen) && r.giveIgnores(ctx, f) {
-			was.done = seen
+		// An editor can remove a file and write it again. This is not a reason
+		// to drop the rules in between.
+		if seen != was.done && (!known || seen == was.seen) {
+			if err := r.giveIgnores(ctx, f); err == nil {
+				was.done, was.err = seen, ""
+			} else if was.err != err.Error() {
+				was.err = err.Error()
+				r.Log.Warn("cannot leave files out of a folder", "reason", err)
+			}
+		}
+		if was.err == "" || r.runs(f) {
+			ready = append(ready, f)
 		}
 		was.seen = seen
 		now[f.Path] = was
 	}
 	r.ignoring = now
+	return ready
+}
+
+// runs reports whether Syncthing has the folder already.
+func (r *runner) runs(f Folder) bool {
+	return r.child != nil && slices.ContainsFunc(r.child.config.Folders, func(o folderXML) bool { return o.ID == f.ID })
 }
 
 func stamp(path string) string {
@@ -377,39 +423,47 @@ func stamp(path string) string {
 	return fmt.Sprintf("%d %d %s;", info.ModTime().UnixNano(), info.Size(), info.Mode())
 }
 
-// giveIgnores reports whether there is nothing more to do until a file changes.
-func (r *runner) giveIgnores(ctx context.Context, f Folder) bool {
-	rules, err := ReadIgnore(f.Path)
-	if err != nil {
-		r.Log.Warn("the rules of a folder stay as they were", "reason", err)
-		return true
-	}
+func (r *runner) giveIgnores(ctx context.Context, f Folder) error {
 	path := filepath.Join(f.Path, ownIgnores)
-	old, err := os.ReadFile(path)
+	old, text, err := wantedIgnores(f.Path)
+	switch {
+	case err != nil:
+		if _, errDir := os.ReadDir(f.Path); errDir != nil {
+			return nil // Syncthing cannot read the folder either, and reports it
+		}
+		return err
+	case text == old:
+		return nil
+	case !r.runs(f):
+		return saveIgnore(path, text)
+	}
+	api := r.Store.api(r.child.config.GUI.APIKey)
+	defer api.http.CloseIdleConnections()
+	lines := []string{} // an empty list removes the file
+	if text != "" {
+		lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	}
+	// It fails while Syncthing starts. The next step tries again.
+	return api.do(ctx, http.MethodPost, "/rest/db/ignores", url.Values{"folder": {f.ID}}, map[string][]string{"ignore": lines}, nil)
+}
+
+// wantedIgnores returns what ownIgnores holds, and what it should hold.
+func wantedIgnores(dir string) (old, want string, err error) {
+	rules, err := ReadIgnore(dir)
+	if err != nil {
+		return "", "", err
+	}
+	path := filepath.Join(dir, ownIgnores)
+	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		r.Log.Warn("cannot leave files out of a folder", "reason", err)
-		return true
+		return "", "", err
 	}
-	if !utf8.Valid(old) { // it would not survive the way to Syncthing
-		r.Log.Warn("cannot leave files out of a folder", "reason", path+" is not UTF-8")
-		return true
+	if !utf8.Valid(data) { // it would not survive the way to Syncthing
+		return "", "", fmt.Errorf("%s is not UTF-8", path)
 	}
-	if len(rules.Patterns) == 0 && !strings.Contains(string(old), ignoreBegin) {
-		return true // only the user's, or none
+	old = string(data)
+	if len(rules.Patterns) == 0 && !strings.Contains(old, ignoreBegin) {
+		return old, old, nil // only the user's, or none
 	}
-	lines := withIgnores(string(old), rules.Patterns)
-	text := strings.Join(append(lines, ""), "\n")
-	if text == string(old) {
-		return true
-	}
-	if r.child != nil && slices.ContainsFunc(r.child.config.Folders, func(o folderXML) bool { return o.ID == f.ID }) {
-		api := r.Store.api(r.child.config.GUI.APIKey)
-		defer api.http.CloseIdleConnections()
-		// It fails while Syncthing starts. The next step tries again.
-		return api.do(ctx, http.MethodPost, "/rest/db/ignores", url.Values{"folder": {f.ID}}, map[string][]string{"ignore": lines}, nil) == nil
-	}
-	if err := saveIgnore(path, text); err != nil {
-		r.Log.Warn("cannot leave files out of a folder", "reason", err)
-	}
-	return true
+	return old, strings.Join(append(withIgnores(old, rules.Patterns), ""), "\n"), nil
 }

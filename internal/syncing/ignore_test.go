@@ -3,6 +3,7 @@ package syncing
 import (
 	"context"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -109,6 +110,32 @@ func TestIgnoreFolder(t *testing.T) {
 	}
 }
 
+// TestNoSyncWithoutRules keeps a new folder back while its rules cannot be
+// given to Syncthing.
+func TestNoSyncWithoutRules(t *testing.T) {
+	dir := t.TempDir()
+	write(t, "node_modules\n", dir, IgnoreFile)
+	if err := os.Mkdir(filepath.Join(dir, ownIgnores), 0o755); err != nil { // in the way
+		t.Fatal(err)
+	}
+	r := &runner{Engine: &Engine{Log: slog.New(slog.DiscardHandler)}}
+	folders := []Folder{{ID: "0123456789ab", Path: dir}}
+	if got := r.ignore(t.Context(), folders); len(got) != 0 {
+		t.Fatal("it syncs without the rules")
+	}
+	row := Status{Folder: dir, State: InSync}
+	if row.addIgnores(t.Context(), true); row.State != Problem || row.Fix == "" {
+		t.Errorf("%+v", row)
+	}
+	if err := os.Remove(filepath.Join(dir, ownIgnores)); err != nil {
+		t.Fatal(err)
+	}
+	r.ignore(t.Context(), folders)
+	if got := r.ignore(t.Context(), folders); len(got) != 1 {
+		t.Error("it does not sync after the fix")
+	}
+}
+
 // TestIgnoredFilesStay leaves files out with two real Syncthings.
 func TestIgnoredFilesStay(t *testing.T) {
 	ctx, a, b := twoDevices(t)
@@ -121,7 +148,7 @@ func TestIgnoredFilesStay(t *testing.T) {
 	for _, f := range files {
 		write(t, f, here, f)
 	}
-	write(t, "*.mine\n", here, ownIgnores) // the user wrote one before
+	write(t, "// mine\n\n*.mine\n", here, ownIgnores) // the user wrote one before
 	write(t, "x", here, "a.mine")
 	write(t, "# built\nnode_modules/\n/build\n*.log\n\\[id\\].ts\ndocs/**/draft.md\n#x\n\\#x#\né?é.txt\na,b(c)-^$.txt\nx?\n[bad\n", here, IgnoreFile)
 
@@ -252,7 +279,7 @@ func TestIgnoredFilesStay(t *testing.T) {
 	waitFor(t, "no rules", func() bool {
 		return content(there, "node_modules", "x") != "" && content(here, "node_modules", "mine") != "" && content(there, "i.ts") == "changed" && inSync()
 	})
-	if got := content(here, ownIgnores); got != "*.mine\n" {
+	if got := content(here, ownIgnores); got != "// mine\n\n*.mine\n" {
 		t.Errorf("the user's rules: %q", got)
 	}
 	if content(there, ownIgnores) != "" || content(there, "a.mine") != "" {

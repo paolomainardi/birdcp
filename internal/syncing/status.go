@@ -112,8 +112,9 @@ func (s *Store) Status(ctx context.Context, ask AskDevice, keep func(Status) boo
 	}
 	wg.Wait()
 	for i := range rows {
-		rows[i].addIgnores()
+		wg.Go(func() { rows[i].addIgnores(ctx, problem == nil) })
 	}
+	wg.Wait()
 	return rows, problem, nil
 }
 

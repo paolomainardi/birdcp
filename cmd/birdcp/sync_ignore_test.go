@@ -47,6 +47,14 @@ func TestSyncIgnore(t *testing.T) {
 			t.Errorf("%s: saved %q, %v\n%s", tc.args, saved(), err, out)
 		}
 	}
+	for _, name := range []string{"c.$(id)'x", "d.$(id)'x"} {
+		if err := os.WriteFile(name, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, _ := syncOut(t, "ignore", ".", "c.$(id)'x", "d.$(id)'x"); !strings.Contains(out, `'*.$(id)'\''x'`) {
+		t.Errorf("a name can run a command:\n%s", out)
+	}
 	if got := complete(t, "sync", "ignore", ".", "-remove", "/s"); got != "/src/gen /src/*.o" {
 		t.Errorf("completion: %q", got)
 	}

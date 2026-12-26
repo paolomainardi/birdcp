@@ -176,7 +176,7 @@ func expanded(names []string) string {
 }
 
 func quoteError(dir, option, pattern string) error {
-	return fmt.Errorf("without quotes, the shell replaces %s with the names that are there now: run `birdcp sync ignore %s %s'%s'`", pattern, syncing.Quote(dir), option, pattern)
+	return fmt.Errorf("without quotes, the shell replaces %s with the names that are there now: run `birdcp sync ignore %s %s%s`", pattern, syncing.Quote(dir), option, syncing.Quote(pattern))
 }
 
 // ignoreCandidates offers the folders, then the names to leave out, or the

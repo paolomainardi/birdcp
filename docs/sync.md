@@ -47,7 +47,7 @@ Good to know:
 - **Files that are already on a device stay there.** They only stop syncing. Delete them by hand where you don't need them.
 - **When you remove a pattern, the files sync again.** One that you deleted on a single device comes back. Two versions of a file both stay, one with `sync-conflict` in its name.
 - **A folder deleted on one device** stays on the other when it still has files that are left out. `birdcp sync list` shows it as a problem there, and the first device shows `syncing`, until you delete it on both.
-- **It is not the format of `.gitignore`.** `!name`, `[ab]` and `{a,b}` are refused. Write `\[id\].ts` for a name with brackets. `src/gen` also matches in a subfolder, so write `/src/gen` for the top.
+- **It is not the format of `.gitignore`.** `!name`, `[ab]` and `{a,b}` are refused. Write `\[id\].ts` for a name with brackets. `src/gen` also matches in a subfolder, so write `/src/gen` for the top. When you give the command the path of something that exists, it adds the `/` for you.
 - **A line that cannot be used** is skipped, and `birdcp sync list` shows it. The other patterns still work.
 - **On a Mac**, upper and lower case are the same in a pattern. On Linux they are not.
 - **A device with an older birdcp** does not follow the patterns. The devices that do neither send it these files nor take them, but two older devices still exchange them. Update birdcp and run `birdcp service install` there.
