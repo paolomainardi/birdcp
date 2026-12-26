@@ -2,6 +2,7 @@
 package send
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json/v2"
@@ -23,6 +24,7 @@ import (
 	"github.com/paolomainardi/birdcp/internal/inbox"
 	"github.com/paolomainardi/birdcp/internal/netbird"
 	"github.com/paolomainardi/birdcp/internal/receive"
+	"github.com/paolomainardi/birdcp/internal/syncing"
 )
 
 // ErrIsDir means File was given a directory.
@@ -280,36 +282,72 @@ func escape(target string) string {
 
 func (c *Client) do(req *http.Request) (receive.Reply, error) {
 	var reply receive.Reply
+	err := c.exchange(req, &reply)
+	return reply, err
+}
+
+// exchange sends a request and reads the answer into out.
+func (c *Client) exchange(req *http.Request, out any) error {
 	ctx, cancel := context.WithCancel(req.Context())
 	defer cancel()
 	resp, err := c.http.Do(req.WithContext(ctx))
 	if err != nil {
-		return reply, explain(err)
+		return explain(err)
 	}
 	defer resp.Body.Close()
 	// The answer is short: do not wait for a receiver that stops halfway.
 	defer time.AfterFunc(30*time.Second, cancel).Stop()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if err != nil {
-		return reply, err
+		return err
 	}
 	switch resp.StatusCode {
 	case http.StatusOK, http.StatusCreated:
 	case http.StatusForbidden:
-		return reply, errors.New("the other device does not know this one: run `birdcp login` there")
+		return errors.New("the other device does not know this one: run `birdcp login` there")
 	case http.StatusConflict:
-		return reply, errConflict
+		return errConflict
 	case http.StatusServiceUnavailable:
-		return reply, errBusy
+		return errBusy
 	case http.StatusNotFound:
-		return reply, errors.New("the other device has an older birdcp: update it there")
+		return errors.New("the other device has an older birdcp: update it there")
+	case http.StatusFailedDependency:
+		return &syncing.MissingError{Install: strings.TrimSpace(string(data))}
+	case http.StatusTooManyRequests:
+		return syncing.ErrTooMany
 	default:
-		return reply, fmt.Errorf("the other device answered %q", strings.TrimSpace(string(data)))
+		return fmt.Errorf("the other device answered %q", strings.TrimSpace(string(data)))
 	}
-	if err := json.Unmarshal(data, &reply); err != nil {
-		return reply, fmt.Errorf("unexpected answer from the other device: %w", err)
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("unexpected answer from the other device: %w", err)
 	}
-	return reply, nil
+	return nil
+}
+
+// AskSync asks the other device to sync a folder.
+func (c *Client) AskSync(ctx context.Context, r syncing.Request) (syncing.Answer, error) {
+	var answer syncing.Answer
+	data, err := json.Marshal(r)
+	if err != nil {
+		return answer, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/v1/sync", bytes.NewReader(data))
+	if err != nil {
+		return answer, err
+	}
+	err = c.exchange(req, &answer)
+	return answer, err
+}
+
+// SyncState asks the other device where a folder stands there.
+func (c *Client) SyncState(ctx context.Context, id string) (string, error) {
+	var answer syncing.Answer
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/v1/sync/"+url.PathEscape(id), http.NoBody)
+	if err != nil {
+		return "", err
+	}
+	err = c.exchange(req, &answer)
+	return answer.State, err
 }
 
 // explain turns a failed request into what the user can do about it.

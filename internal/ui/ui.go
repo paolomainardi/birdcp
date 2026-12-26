@@ -74,6 +74,9 @@ func (u *UI) Text(s string) string {
 // Line prints one line.
 func (u *UI) Line(parts ...string) { fmt.Fprintln(u.w, strings.Join(parts, "")) }
 
+// Print writes text without ending the line, for a question.
+func (u *UI) Print(s string) { fmt.Fprint(u.w, s) }
+
 // OK prints a success.
 func (u *UI) OK(s string) { u.Line(u.Green("✓"), " ", u.Text(s)) }
 
