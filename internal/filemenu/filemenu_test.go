@@ -39,6 +39,7 @@ func TestDesktopQuote(t *testing.T) {
 		"/my home/100%": `"/my home/100%%"`,
 		`/a$b"c`:        `"/a\\$b\\"c"`,
 		`/a\b`:          `"/a\\\\b"`,
+		"/a\nb":         `"/a\nb"`,
 	} {
 		if got := desktopQuote(in); got != want {
 			t.Errorf("desktopQuote(%q) = %s, want %s", in, got, want)
@@ -81,6 +82,31 @@ func TestInstallAndUninstall(t *testing.T) {
 	}
 	if n := files(); n != 0 {
 		t.Errorf("%d files are left", n)
+	}
+}
+
+func TestOwnFilesOfTheUserStay(t *testing.T) {
+	root := t.TempDir()
+	for _, goos := range []string{"darwin", "linux"} {
+		for _, m := range managers(goos, root, script("/usr/bin/birdcp", "/usr/bin")) {
+			for _, e := range m.entries {
+				if err := os.MkdirAll(filepath.Dir(e.path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(e.path, []byte("mine"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if e.ours() || e.write() == nil {
+					t.Errorf("%s: a file of the user is taken over", e.path)
+				}
+				if err := os.Remove(e.path); err != nil {
+					t.Fatal(err)
+				}
+				if err := e.write(); err != nil || !e.ours() {
+					t.Errorf("%s: err %v, ours %v", e.path, err, e.ours())
+				}
+			}
+		}
 	}
 }
 

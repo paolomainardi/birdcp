@@ -35,7 +35,7 @@ func Choose(ctx context.Context, question string, names []string) (string, error
 		return "", err
 	}
 	name := strings.TrimSpace(string(out))
-	if !slices.Contains(names, name) { // "false" on macOS
+	if !slices.Contains(names, name) {
 		return "", nil
 	}
 	return name, nil
@@ -47,7 +47,9 @@ func dialog(goos, question string, names []string) ([]string, error) {
 			"osascript",
 			"-e", "on run argv",
 			"-e", "tell current application to activate",
-			"-e", `choose from list (rest of argv) with title "birdcp" with prompt (item 1 of argv) OK button name "Send"`,
+			"-e", `set picked to choose from list (rest of argv) with title "birdcp" with prompt (item 1 of argv) OK button name "Send"`,
+			"-e", `if picked is false then return ""`,
+			"-e", "return item 1 of picked",
 			"-e", "end run",
 			"--", question,
 		}, names...), nil

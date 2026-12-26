@@ -19,6 +19,8 @@ const (
 	Title = "Send with birdcp"
 	// Command is the hidden birdcp command that the menu entries run.
 	Command = "__send"
+	// mark is in each file, so files of the user with the same name stay.
+	mark = "Written by birdcp service install"
 )
 
 // entry is one file or link of the menu.
@@ -34,7 +36,7 @@ type manager struct {
 	name    string
 	command string // empty when it is always there
 	entries []entry
-	dir     string // to delete with the entries, if any
+	dirs    []string // to delete with the entries, if any
 }
 
 // Install adds the menu entry to the file managers of this device and returns
@@ -81,14 +83,32 @@ func remove() error {
 	var errs []error
 	for _, m := range managers(runtime.GOOS, root, "") {
 		for _, e := range m.entries {
-			errs = append(errs, os.RemoveAll(e.path))
+			if e.ours() {
+				errs = append(errs, os.Remove(e.path))
+			}
 		}
-		errs = append(errs, os.RemoveAll(m.dir))
+		// Only empty ones: the user can have added files.
+		for _, dir := range m.dirs {
+			_ = os.Remove(dir)
+		}
 	}
 	return errors.Join(errs...)
 }
 
+// ours tells whether birdcp wrote what is now at the path of the entry.
+func (e entry) ours() bool {
+	if e.link != "" {
+		link, err := os.Readlink(e.path)
+		return err == nil && link == e.link
+	}
+	content, err := os.ReadFile(e.path)
+	return err == nil && strings.Contains(string(content), mark)
+}
+
 func (e entry) write() error {
+	if _, err := os.Lstat(e.path); err == nil && !e.ours() {
+		return errors.New(e.path + " already exists and is not from birdcp")
+	}
 	if err := os.MkdirAll(filepath.Dir(e.path), 0o750); err != nil {
 		return err
 	}
@@ -112,9 +132,10 @@ func dataDir(goos string) (string, error) {
 func managers(goos, root, script string) []manager {
 	if goos == "darwin" {
 		dir := filepath.Join(root, Title+".workflow")
-		return []manager{{name: "Finder", dir: dir, entries: []entry{
-			{path: filepath.Join(dir, "Contents", "Info.plist"), content: workflowInfo, mode: 0o600},
-			{path: filepath.Join(dir, "Contents", "document.wflow"), content: workflow(script), mode: 0o600},
+		contents := filepath.Join(dir, "Contents")
+		return []manager{{name: "Finder", dirs: []string{contents, dir}, entries: []entry{
+			{path: filepath.Join(contents, "Info.plist"), content: workflowInfo, mode: 0o600},
+			{path: filepath.Join(contents, "document.wflow"), content: workflow(script), mode: 0o600},
 		}}}
 	}
 	// The other formats each quote a command in their own way, so all of them
@@ -128,7 +149,8 @@ func managers(goos, root, script string) []manager {
 		}},
 		{name: "Nemo", command: "nemo", entries: []entry{
 			run,
-			{path: filepath.Join(root, "nemo", "actions", "birdcp.nemo_action"), mode: 0o600, content: `[Nemo Action]
+			{path: filepath.Join(root, "nemo", "actions", "birdcp.nemo_action"), mode: 0o600, content: "# " + mark + `
+[Nemo Action]
 Name=` + Title + `
 Comment=Copy to another of your devices
 Exec=` + command + ` %F
@@ -140,7 +162,8 @@ Extensions=any;
 		// KDE ignores a menu file that is not executable.
 		{name: "Dolphin", command: "dolphin", entries: []entry{
 			run,
-			{path: filepath.Join(root, "kio", "servicemenus", "birdcp.desktop"), mode: 0o700, content: `[Desktop Entry]
+			{path: filepath.Join(root, "kio", "servicemenus", "birdcp.desktop"), mode: 0o700, content: "# " + mark + `
+[Desktop Entry]
 Type=Service
 MimeType=application/octet-stream;inode/directory;
 Actions=send;
@@ -154,7 +177,8 @@ Exec=` + command + ` %F
 		// Without a MimeType, Thunar shows the entry for all files and folders.
 		{name: "Thunar", command: "thunar", entries: []entry{
 			run,
-			{path: filepath.Join(root, "Thunar", "sendto", "birdcp.desktop"), mode: 0o600, content: `[Desktop Entry]
+			{path: filepath.Join(root, "Thunar", "sendto", "birdcp.desktop"), mode: 0o600, content: "# " + mark + `
+[Desktop Entry]
 Type=Application
 Name=` + Title + `
 Icon=document-send
@@ -166,7 +190,7 @@ Exec=` + command + ` %F
 
 func script(exe, path string) string {
 	return "#!/bin/sh\n" +
-		"# Written by `birdcp service install`.\n" +
+		"# " + mark + "\n" +
 		"PATH=" + shellQuote(path) + "\n" +
 		"export PATH\n" +
 		"exec " + shellQuote(exe) + " " + Command + ` "$@"` + "\n"
@@ -178,7 +202,7 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''
 // then escaped as a string value.
 func desktopQuote(s string) string {
 	s = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", "$", `\$`, "%", "%%").Replace(s)
-	return `"` + strings.ReplaceAll(s, `\`, `\\`) + `"`
+	return `"` + strings.NewReplacer(`\`, `\\`, "\n", `\n`).Replace(s) + `"`
 }
 
 // refresh tells macOS to read the menu entries again. It also does so by
@@ -194,6 +218,7 @@ func refresh(ctx context.Context) {
 
 const plistHeader = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- ` + mark + ` -->
 <plist version="1.0">
 `
 
