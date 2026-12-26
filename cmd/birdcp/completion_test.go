@@ -37,7 +37,7 @@ func TestComplete(t *testing.T) {
 		{"a.txt|b.txt|de", "desktop: :files"},
 		{"devices|-", "-port"},
 		{"service|", "install uninstall"},
-		{"service|install|-n", "-no-notify"},
+		{"service|install|-n", "-no-notify -no-update-check"},
 		{"receive|-inbox|", ":files"},
 		{"receive|-no-notify|-m", "-max-size"},
 		{"completion|", "bash fish zsh"},

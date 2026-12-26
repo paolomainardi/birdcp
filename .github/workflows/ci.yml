@@ -51,6 +51,10 @@ jobs:
       - name: Install, replace and remove the launchd service
         run: |
           go build -o "$RUNNER_TEMP/birdcp" ./cmd/birdcp
+          # The runner has no NetBird, and the service only installs with it.
+          printf '#!/bin/sh\nexit 1\n' > "$RUNNER_TEMP/netbird"
+          chmod +x "$RUNNER_TEMP/netbird"
+          export PATH="$RUNNER_TEMP:$PATH"
           running() { pgrep -f "birdcp receive" > /dev/null; }
           "$RUNNER_TEMP/birdcp" service install
           sleep 2 && running

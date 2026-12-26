@@ -30,6 +30,7 @@ import (
 	"github.com/paolomainardi/birdcp/internal/send"
 	"github.com/paolomainardi/birdcp/internal/service"
 	"github.com/paolomainardi/birdcp/internal/ui"
+	"github.com/paolomainardi/birdcp/internal/update"
 )
 
 // version is set by the release build.
@@ -137,6 +138,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runSkill(args, stdout, stderr)
 	case "version", "-version", "--version":
 		fmt.Fprintln(stdout, "birdcp", buildVersion())
+		announceUpdate(ctx, stdout, stderr)
 		return nil
 	case "help", "-h", "-help", "--help":
 		printHelp(stdout)
@@ -275,6 +277,7 @@ func runDevices(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	if err != nil {
 		return err
 	}
+	defer announceUpdate(ctx, stdout, stderr)
 	return printDevices(ctx, ui.New(stdout), snap, st, *port)
 }
 
@@ -399,6 +402,7 @@ func runCopy(ctx context.Context, args []string, stdout, stderr io.Writer) error
 			return snap.Verify(now, d)
 		},
 	})
+	defer announceUpdate(ctx, stdout, stderr)
 	return sendAll(ctx, client, d.Name, paths, *recursive, ui.New(stdout), ui.New(stderr))
 }
 
@@ -516,6 +520,7 @@ type receiveOptions struct {
 	inbox    *string
 	maxSize  *int64
 	noNotify *bool
+	noUpdate *bool
 }
 
 func maxSizeFlag(fs *flag.FlagSet) *int64 {
@@ -554,6 +559,7 @@ func receiveFlags(fs *flag.FlagSet) (receiveOptions, error) {
 		inbox:    fs.String("inbox", dir, "`directory` for received files"),
 		maxSize:  maxSizeFlag(fs),
 		noNotify: fs.Bool("no-notify", false, "do not show desktop notifications"),
+		noUpdate: fs.Bool("no-update-check", false, "do not look for a new birdcp release once a day"),
 	}, nil
 }
 
@@ -579,6 +585,13 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 	if !*opts.noNotify {
 		srv.Received = func(from devices.Device, name string) {
 			go notify.Send(context.WithoutCancel(ctx), "File from "+from.Name, name)
+		}
+	}
+	if path, err := update.DefaultPath(); err == nil {
+		if *opts.noUpdate {
+			_ = os.Remove(path) // so no command mentions it
+		} else {
+			go update.Watch(ctx, path, buildVersion())
 		}
 	}
 	return serve(ctx, srv, *opts.port, *opts.inbox, log)
@@ -746,12 +759,17 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		if err != nil {
 			return err
 		}
+		// The service gets the PATH of this command.
+		if err := netbird.Installed(); err != nil {
+			return err
+		}
 		path, err := service.Install(ctx, []string{
 			"receive",
 			"-port=" + strconv.Itoa(int(*opts.port)),
 			"-inbox=" + dir,
 			"-max-size=" + strconv.FormatInt(*opts.maxSize, 10),
 			"-no-notify=" + strconv.FormatBool(*opts.noNotify),
+			"-no-update-check=" + strconv.FormatBool(*opts.noUpdate),
 		})
 		if err != nil {
 			return err
