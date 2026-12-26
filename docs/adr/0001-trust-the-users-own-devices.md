@@ -29,6 +29,8 @@ The receiver listens only on the NetBird address. It accepts a transfer when all
 
 The sender applies the same checks to the destination.
 
+Both sides use only the network interface that has the NetBird address. A connection fails when that interface is gone, instead of leaving through another one.
+
 Files travel over plain HTTP inside the NetBird tunnel. WireGuard encrypts the traffic and accepts a source address only from the peer that holds its key, so a second layer of TLS would need its own certificates and would add no identity.
 
 ## Consequences

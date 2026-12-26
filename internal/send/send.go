@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/paolomainardi/birdcp/internal/bind"
 	"github.com/paolomainardi/birdcp/internal/inbox"
 	"github.com/paolomainardi/birdcp/internal/netbird"
 	"github.com/paolomainardi/birdcp/internal/receive"
@@ -50,8 +51,8 @@ const (
 type Route struct {
 	// To is the address of the receiver.
 	To netip.AddrPort
-	// From is the NetBird address of this device. Connections start from it, so
-	// they cannot leave through another network.
+	// From is the NetBird address of this device. Connections start from it and
+	// use only its interface, so they cannot leave through another network.
 	From netip.Addr
 	// Verify runs before each new connection. An error stops the copy.
 	Verify func(context.Context) error
@@ -81,7 +82,7 @@ func (r Route) dial(ctx context.Context, network, addr string) (net.Conn, error)
 	if err := r.Verify(ctx); err != nil {
 		return nil, err
 	}
-	d := net.Dialer{Timeout: 15 * time.Second, LocalAddr: net.TCPAddrFromAddrPort(netip.AddrPortFrom(r.From, 0))}
+	d := net.Dialer{Timeout: 15 * time.Second, LocalAddr: net.TCPAddrFromAddrPort(netip.AddrPortFrom(r.From, 0)), Control: bind.To(r.From)}
 	conn, err := d.DialContext(ctx, network, addr)
 	if err != nil {
 		return nil, err
@@ -386,7 +387,7 @@ func explain(err error) error {
 	switch {
 	case errors.Is(err, syscall.ECONNREFUSED):
 		return errors.New("birdcp is not running on the other device: run `birdcp service install` there")
-	case dialing && errors.Is(err, syscall.EADDRNOTAVAIL):
+	case dialing && errors.Is(err, syscall.EADDRNOTAVAIL), errors.Is(err, bind.ErrNoInterface):
 		return netbird.ErrNotConnected
 	case dialing && oe.Timeout(), errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTDOWN):
 		return errors.New("the other device does not answer: check that it is on, and that a NetBird access policy allows the birdcp port")

@@ -4,6 +4,10 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+### Security
+
+- Copies use only the network interface of NetBird, also when the routes of the system change.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

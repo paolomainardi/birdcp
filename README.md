@@ -145,7 +145,7 @@ Choose `rsync` to copy to a server. [How we measured](docs/benchmark.md).
 
 - **Your devices only.** birdcp asks NetBird which devices are yours, and refuses all the others.
 - **No password or token stays behind.** You sign in once, and the token is discarded.
-- **Encrypted.** Files travel inside the NetBird tunnel, straight from one device to the other.
+- **Encrypted.** Files travel inside the NetBird tunnel, straight from one device to the other, and never leave through another network.
 - **Checked.** A file appears only when its checksum matches.
 
 Once a day, birdcp asks GitHub whether there is a new version. It says nothing about your files or devices, and you can [turn it off](docs/reference.md#updates).

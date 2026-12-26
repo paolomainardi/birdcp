@@ -129,7 +129,7 @@ func readyDevices(ctx context.Context, snap *devices.Snapshot, st *netbird.Statu
 			continue
 		}
 		wg.Go(func() {
-			ready[i] = probe(ctx, netip.AddrPortFrom(d.IP, receive.DefaultPort)) == nil
+			ready[i] = probe(ctx, local, netip.AddrPortFrom(d.IP, receive.DefaultPort)) == nil
 		})
 	}
 	wg.Wait()
