@@ -9,6 +9,7 @@
 | `birdcp sync accept [name] [folder]`       | Accepts a request, in another folder if you give one            |
 | `birdcp sync decline <name>`               | Refuses a request                                               |
 | `birdcp sync ignore <folder> [pattern]...` | [Leaves files out](#leave-files-out), or shows what is left out |
+| `birdcp sync restore [file]`               | [Brings back an old version](#bring-back-an-old-version) of a file |
 | `birdcp sync stop <folder>`                | Stops the sync. The files stay on both devices                  |
 
 ## What happens to your files
@@ -18,7 +19,23 @@
 - **A file changed on both devices** stays in both versions. One gets `sync-conflict` in its name.
 - **Files that are already there** when you accept are mixed with the new ones only after you say yes.
 
-The kept files are in the hidden `.stversions` folder, inside the synced one. Sync is not a backup: when you delete or change a file yourself, your own device keeps no copy.
+Sync is not a backup: when you delete or change a file yourself, your own device keeps no copy.
+
+## Bring back an old version
+
+`birdcp sync restore` lists the files that can come back, the last one changed or deleted first. With a file, it shows the versions and asks which one you want:
+
+```sh
+birdcp sync restore                      # what can come back
+birdcp sync restore ~/notes/todo.txt     # choose a version of a file, also a deleted one
+```
+
+- The version you choose comes back on every device that syncs the folder.
+- The file that is there now is kept too, so you can change your mind.
+- The old versions are on the device that **received** the change. When they are not on this one, birdcp says where they are and what to run there.
+- A folder comes back one file at a time.
+
+The versions are in the hidden `.stversions` folder, inside the synced one.
 
 ## Leave files out
 
@@ -76,10 +93,15 @@ birdcp sync list -json                       # folders, requests and problems
 birdcp sync -wait 10m ~/notes desktop:       # ends when the folder is in sync
 birdcp sync accept -from macbook notes       # accepts one request
 birdcp sync accept -all                      # accepts all of them
+birdcp sync restore -json ~/notes/todo.txt   # the versions of a file
+birdcp sync restore -version 20261226-101500 ~/notes/todo.txt
+birdcp sync restore -latest ~/notes/todo.txt # the version replaced last
 birdcp sync ignore -json ~/notes             # what is left out
 ```
 
 `accept` refuses a folder that already has files. Add `-merge` to mix them.
+
+`-version` takes a `version` from the JSON. It means the same one also when newer versions appear.
 
 ## Syncthing
 

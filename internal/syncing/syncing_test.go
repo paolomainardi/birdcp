@@ -454,6 +454,16 @@ func TestTwoDevices(t *testing.T) {
 	if kept, _ := filepath.Glob(filepath.Join(target, ".stversions", "back*")); len(kept) != 1 {
 		t.Fatalf("kept: %v", kept)
 	}
+	// What Syncthing kept comes back, and reaches the other device.
+	stB, _ := b.Load()
+	back := versionsOf(t, b, stB.Folders[0], "back.txt")
+	if len(back.Versions) != 1 {
+		t.Fatalf("versions: %+v", back)
+	}
+	if _, err := b.Restore(ctx, back, back.Versions[0]); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "restored file", reads(filepath.Join(notes, "back.txt"), "two"))
 	// One more folder reaches the running Syncthing, with the same settings.
 	more := folder(t, "a", "more")
 	write(filepath.Join(more, "m.txt"), "more")

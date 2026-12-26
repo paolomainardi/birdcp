@@ -11,6 +11,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 - `birdcp history` shows what this device received, when and from which device.
 - `birdcp report.pdf desktop: laptop:` sends to several devices, and `all:` to every other device that is ready.
 - `pg_dump db | birdcp - desktop:db.sql` sends the output of a command.
+- `birdcp sync restore` lists the synced files that were changed or deleted, and brings back the version you choose.
 
 ### Changed
 
