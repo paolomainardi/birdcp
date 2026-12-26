@@ -42,6 +42,9 @@ func Unreachable(err error) bool {
 	return errors.Is(err, errNotRunning) || errors.Is(err, errNoAnswer)
 }
 
+// ErrLost means the connection broke during a copy.
+var ErrLost = errors.New("the connection was lost: copy this file again to continue it")
+
 // Client sends files to one receiver.
 type Client struct {
 	base string
@@ -132,6 +135,14 @@ func (c *Client) File(ctx context.Context, path string, progress Progress) (Sent
 	}
 	defer f.Close()
 	return c.put(ctx, f, filepath.Base(path), progress)
+}
+
+// Content sends an open file from its start, under the given name.
+func (c *Client) Content(ctx context.Context, f *os.File, name string, progress Progress) (Sent, error) {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return Sent{}, reason(err)
+	}
+	return c.put(ctx, f, name, progress)
 }
 
 // openFlags do not wait for the writer of a named pipe.
@@ -311,7 +322,7 @@ func (c *Client) do(req *http.Request) (receive.Reply, error) {
 func explainCopy(err error) error {
 	err = explain(err)
 	if lost(err) {
-		return errors.New("the connection was lost: copy this file again to continue it")
+		return ErrLost
 	}
 	if answer, ok := errors.AsType[*answerError](err); ok {
 		switch answer.code {
@@ -394,6 +405,19 @@ func (c *Client) SyncState(ctx context.Context, id string) (string, error) {
 	}
 	err = c.exchange(req, &answer)
 	return answer.State, err
+}
+
+// SyncVersions asks when the old versions of a file on the other device were
+// replaced. name is the path below the synced folder.
+func (c *Client) SyncVersions(ctx context.Context, id, name string) ([]time.Time, error) {
+	var answer syncing.KeptAnswer
+	where := c.base + "/v1/sync/" + url.PathEscape(id) + "/versions?" + url.Values{"path": {name}}.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, where, http.NoBody)
+	if err != nil {
+		return nil, err
+	}
+	err = c.exchange(req, &answer)
+	return answer.Replaced, err
 }
 
 // explain turns a failed request into what the user can do about it.

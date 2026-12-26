@@ -57,6 +57,11 @@ type Status struct {
 	Problems []FileProblem `json:"problems,omitempty"`
 	// Fix is the next step, when the user has to do something.
 	Fix string `json:"fix,omitempty"`
+	// Conflicts is how many files both devices changed. ConflictsPartial means
+	// that not every file was looked at. Only the list looks for them.
+	Conflicts        int    `json:"conflicts"`
+	ConflictsPartial bool   `json:"conflictsPartial,omitzero"`
+	ConflictsFix     string `json:"conflictsFix,omitempty"`
 }
 
 // Scan makes Syncthing look at a folder now, and waits for it. Without it, a
@@ -109,6 +114,10 @@ func (s *Store) Status(ctx context.Context, ask AskDevice, keep func(Status) boo
 	var wg sync.WaitGroup
 	for i, id := range ids {
 		wg.Go(func() { api.fill(ctx, &rows[i], id, conns.Connections[id].Connected, ask) })
+	}
+	wg.Wait()
+	for i := range rows {
+		wg.Go(func() { rows[i].addIgnores(ctx, problem == nil) })
 	}
 	wg.Wait()
 	return rows, problem, nil
@@ -196,6 +205,8 @@ func explain(reason, folder string) (text, fix string) {
 	case has("path missing", "marker missing"):
 		return "the folder is not there, so nothing is synced or deleted",
 			"bring it back, or run `birdcp sync stop " + Quote(folder) + "` if you removed it on purpose"
+	case has("contains ignored files"):
+		return "it was deleted on the other device, but still has files here that do not sync: delete it here too, after you move the files you need", ""
 	case has("no space left", "insufficient space"):
 		return "the disk is full", "free some space"
 	case has("permission denied", "operation not permitted"):
@@ -266,5 +277,6 @@ func (a *api) do(ctx context.Context, method, path string, query url.Values, in,
 	if out == nil {
 		return nil
 	}
-	return json.UnmarshalRead(io.LimitReader(resp.Body, 16<<20), out)
+	// A folder with very many old versions has a long answer.
+	return json.UnmarshalRead(io.LimitReader(resp.Body, 256<<20), out)
 }

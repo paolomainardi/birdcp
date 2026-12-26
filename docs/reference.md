@@ -3,7 +3,10 @@
 - [Commands](#commands)
 - [Options](#options)
 - [Several devices](#several-devices)
+- [The output of a command](#the-output-of-a-command)
 - [Where files land](#where-files-land)
+- [Clipboard](#clipboard)
+- [History](#history)
 - [Notifications](#notifications)
 - [The right-click menu](#the-right-click-menu)
 - [Install without Homebrew](#install-without-homebrew)
@@ -16,6 +19,9 @@
 | Command                              | What it does                                                      |
 | ------------------------------------ | ----------------------------------------------------------------- |
 | `birdcp <file>... <device>:...`      | Sends files. Add `-r` for folders                                 |
+| `birdcp clip <device>:`              | Puts the text or image on this [clipboard](#clipboard) on the other device |
+| `birdcp history [<device>:]`         | Shows [what this device received](#history), from one device or from all |
+| `birdcp - <device>:<name>`           | Sends [the output of a command](#the-output-of-a-command)         |
 | `birdcp sync list`                   | Shows the folders in sync. [All the sync commands](sync.md)       |
 | `birdcp status`                      | Says whether this device is signed in and ready, and what is missing |
 | `birdcp devices`                     | Lists your devices and which are ready                            |
@@ -40,6 +46,7 @@ In a script, the output is plain text. The exit code is `0` when everything arri
 | `-inbox <dir>`     | Changes where files land, for example `-inbox ~/Desktop`                           |
 | `-max-size <bytes>` | Refuses larger files                                                              |
 | `-no-notify`       | Turns off desktop notifications                                                    |
+| `-no-clipboard`    | Does not let your other devices replace the clipboard                              |
 | `-no-update-check` | Stops looking for new versions                                                     |
 | `-port <port>`     | Changes the port, `44144` by default. Pass the same `-port` when you copy to this device |
 | `-no-menu`         | Leaves the file manager alone. Only for `service install`                          |
@@ -60,9 +67,26 @@ birdcp report.pdf all:
 - If one of your devices is called `all`, `all:` means only that device.
 - A name that ends in `:` is a device. To send a file called `notes:`, write `./notes:`. When both are possible, birdcp asks you to choose and sends nothing.
 
+## The output of a command
+
+```sh
+pg_dump db | birdcp - desktop:db.sql
+```
+
+- `-` is the output of the command before the pipe. It is sent alone, without other files.
+- The name after the `:` is a plain file name. The other device still chooses the folder.
+- For several devices, write the name once: `birdcp - desktop:db.sql laptop:`.
+- birdcp reads everything before it sends, so the output needs free space in the temporary folder. Set `TMPDIR` to use another one. Nothing stays there afterwards.
+- When the command writes nothing, birdcp sends nothing and ends with `1`.
+
+> [!WARNING]
+> birdcp cannot see that the command before the pipe failed. If `pg_dump` stops halfway, the part it wrote is sent as `db.sql`. When that matters, make a new file first: `pg_dump db > new.sql && birdcp new.sql desktop:`.
+
+With `set -o pipefail`, the exit code tells you that the command failed, but the file is sent all the same.
+
 ## Where files land
 
-- Everything goes to `~/Downloads/birdcp` on the other device. Only that device can change the place, so nothing goes after the `:`.
+- Everything goes to `~/Downloads/birdcp` on the other device. Only that device can change the place, so nothing goes after the `:`, except the name for [the output of a command](#the-output-of-a-command).
 - If `photos` is already there, the new folder is called `photos (1)`.
 - Links inside a folder are skipped.
 
@@ -73,6 +97,37 @@ When you repeat a copy that stopped halfway:
 | A file over about 1 MB | It continues from where it stopped, for up to 7 days                |
 | A smaller file         | It starts again                                                     |
 | A folder               | It starts again in a new folder, and you can delete the partial one |
+
+## Clipboard
+
+`birdcp clip <device>:` sends plain text and PNG images, up to 32 MB. It replaces what is on the clipboard of the other device, and a notification there says which device it came from. For anything else, save it to a file and send the file.
+
+- **Passwords.** birdcp refuses a clipboard that a password manager marked as secret. Not all of them do.
+- **No desktop.** The other device saves the content with the received files, as `clipboard.txt` or `clipboard.png`, and the command says why.
+- **Turn it off.** Run `birdcp service install -no-clipboard` on the device that should refuse it.
+
+On macOS, nothing else is needed. On Linux, both sides need `wl-clipboard` on Wayland, or `xclip` on X11.
+
+If a Linux device saves a file while its desktop is on, systemd does not know the display. Run this there, and add it to the startup of the desktop:
+
+```sh
+systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XAUTHORITY
+```
+
+To send a file that is called `clip`, write `./clip`.
+
+## History
+
+`birdcp history` shows the last 20 files and folders that arrived, the newest first. It says when a file is not there any more. A clipboard is in the list too, without its content.
+
+| Option        | What it does                                      |
+| ------------- | ------------------------------------------------- |
+| `-n <number>` | Shows more or fewer, `0` for all                  |
+| `-json`       | Prints the list as JSON, with the path of each file |
+
+The list is in `history.jsonl`, in the birdcp configuration directory. It stays on this device, and the oldest entries go away before it reaches about 1 MB.
+
+To send a file that is called `history`, write `./history`.
 
 ## Notifications
 
