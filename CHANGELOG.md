@@ -4,6 +4,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-26
+
 ### Added
 
 - birdcp tells you when a new version is available and how to get it. `birdcp service install -no-update-check` turns it off.
@@ -43,7 +45,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 - `birdcp completion` prints the completion script for bash, fish and zsh.
 - `birdcp skill` prints a skill that teaches AI coding agents to use birdcp, and `birdcp skill install` installs it.
 
-[Unreleased]: https://github.com/paolomainardi/birdcp/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/paolomainardi/birdcp/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/paolomainardi/birdcp/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/paolomainardi/birdcp/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/paolomainardi/birdcp/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/paolomainardi/birdcp/releases/tag/v0.1.0
