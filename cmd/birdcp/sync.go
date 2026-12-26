@@ -311,6 +311,41 @@ func (a *asker) client(ctx context.Context, device string) (*send.Client, error)
 
 func contents(files int, size int64) string { return count(files, "file") + ", " + ui.Size(size) }
 
+// settled is how old a request has to be before it can count as cancelled: the
+// device that asks saves the folder only after the answer.
+const settled = time.Minute
+
+// currentRequests loads the state without the requests that were cancelled on
+// the device that asked. One that does not answer keeps its requests.
+func currentRequests(ctx context.Context, store *syncing.Store, ask syncing.AskDevice) (syncing.State, error) {
+	st, err := store.Load()
+	if err != nil {
+		return st, err
+	}
+	cancelled := make([]bool, len(st.Requests))
+	var wg sync.WaitGroup
+	for i, r := range st.Requests {
+		if time.Since(r.At) > settled {
+			wg.Go(func() {
+				state, err := ask(ctx, r.From.Device, r.ID)
+				cancelled[i] = err == nil && state == syncing.Unknown
+			})
+		}
+	}
+	wg.Wait()
+	if !slices.Contains(cancelled, true) {
+		return st, nil
+	}
+	for i, r := range st.Requests {
+		if cancelled[i] {
+			if err := store.Decline(r); err != nil {
+				return st, err
+			}
+		}
+	}
+	return store.Load()
+}
+
 type requestJSON struct {
 	Name     string `json:"name"`
 	From     string `json:"from"`
@@ -329,11 +364,12 @@ type syncJSON struct {
 }
 
 func printSync(ctx context.Context, store *syncing.Store, asJSON bool, stdout io.Writer) error {
-	st, err := store.Load()
+	ask := newAsker()
+	st, err := currentRequests(ctx, store, ask.state)
 	if err != nil {
 		return err
 	}
-	rows, problem, err := store.Status(ctx, newAsker().state, nil)
+	rows, problem, err := store.Status(ctx, ask.state, nil)
 	if err != nil {
 		return err
 	}
@@ -479,7 +515,7 @@ func runSyncAccept(ctx context.Context, store *syncing.Store, args []string, std
 		fs.Usage()
 		return errUsage
 	}
-	st, err := store.Load()
+	st, err := currentRequests(ctx, store, newAsker().state)
 	if err != nil {
 		return err
 	}

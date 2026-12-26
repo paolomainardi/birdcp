@@ -2,11 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/paolomainardi/birdcp/internal/devices"
 	"github.com/paolomainardi/birdcp/internal/syncing"
@@ -136,5 +140,39 @@ func TestCompleteSync(t *testing.T) {
 		if got := candidates(args, list); !slices.Contains(got, want) {
 			t.Errorf("%q: missing %q in %q", args, want, got)
 		}
+	}
+}
+
+func TestCancelledRequestsGoAway(t *testing.T) {
+	setup(t)
+	old := time.Now().Add(-time.Hour)
+	saveSync(t, func(st *syncing.State) {
+		for i, device := range []string{"cancelled", "wanted", "offline", "new"} {
+			r := syncRequest(fmt.Sprintf("%012d", i), device, device)
+			if r.At = old; device == "new" {
+				r.At = time.Now()
+			}
+			st.Requests = append(st.Requests, r)
+		}
+	})
+	store, err := syncing.DefaultStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := currentRequests(t.Context(), store, func(_ context.Context, device, _ string) (string, error) {
+		switch device {
+		case "wanted":
+			return syncing.Accepted, nil
+		case "offline":
+			return "", errors.New("offline")
+		}
+		return syncing.Unknown, nil
+	})
+	var left []string
+	for _, r := range st.Requests {
+		left = append(left, r.Name)
+	}
+	if err != nil || !slices.Equal(left, []string{"wanted", "offline", "new"}) {
+		t.Errorf("%v, %v", left, err)
 	}
 }
