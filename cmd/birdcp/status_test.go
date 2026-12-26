@@ -17,7 +17,7 @@ func TestStatus(t *testing.T) {
 	status := func(want error, texts ...string) {
 		t.Helper()
 		var out bytes.Buffer
-		if err := run(t.Context(), []string{"status", "-port", "1"}, &out, &out); !errors.Is(err, want) {
+		if err := run(t.Context(), []string{"status"}, &out, &out); !errors.Is(err, want) {
 			t.Errorf("err = %v, want %v", err, want)
 		}
 		for _, text := range texts {
@@ -29,7 +29,7 @@ func TestStatus(t *testing.T) {
 	status(errFailed, "✓ Signed in as ada@example.com    3 devices", "✓ NetBird is connected", "✗ Not receiving files", "birdcp service install")
 
 	var out bytes.Buffer
-	_ = run(t.Context(), []string{"status", "-json", "-port", "1"}, &out, &out)
+	_ = run(t.Context(), []string{"status", "-json"}, &out, &out)
 	for _, want := range []string{`"signedIn": true`, `"ready": false`, "run `birdcp service install`"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, out.String())

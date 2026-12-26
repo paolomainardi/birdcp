@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/netip"
 	"time"
 
 	"github.com/paolomainardi/birdcp/internal/devices"
@@ -36,13 +35,12 @@ type statusReport struct {
 }
 
 func runStatus(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	fs := newFlags("status [-json] [-port <port>]", stderr)
-	port := portFlag(fs)
+	fs := newFlags("status [-json]", stderr)
 	asJSON := fs.Bool("json", false, "print the state as JSON, for scripts and agents")
 	if err := parse(fs, args, 0, 0); err != nil {
 		return err
 	}
-	r, err := readReport(ctx, *port)
+	r, err := readReport(ctx)
 	if err != nil {
 		return err
 	}
@@ -61,7 +59,7 @@ func runStatus(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	return nil
 }
 
-func readReport(ctx context.Context, port uint16) (*statusReport, error) {
+func readReport(ctx context.Context) (*statusReport, error) {
 	r := &statusReport{Fixes: []string{}}
 	fix := func(err error) error {
 		if _, hint, ok := splitHint(err); ok {
@@ -84,20 +82,13 @@ func readReport(ctx context.Context, port uint16) (*statusReport, error) {
 	}
 	r.SignedIn, r.signIn = err == nil, fix(err)
 
-	if r.NetBird {
-		local, err := st.LocalAddr()
-		if err != nil {
-			return nil, err
-		}
-		if r.Receiving = probe(ctx, netip.AddrPortFrom(local, port)) == nil; !r.Receiving {
-			r.Fixes = append(r.Fixes, "run `birdcp service install`")
-		}
-	}
-
 	store, err := syncing.DefaultStore()
 	if err != nil {
 		return nil, err
 	}
+	// The service holds a lock while it listens. A Mac cannot connect to its own
+	// NetBird address, so trying the port would not tell.
+	r.Receiving = fix(store.CheckService()) == nil
 	saved, err := store.Load()
 	if err != nil {
 		return nil, err
