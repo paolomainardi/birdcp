@@ -5,11 +5,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/paolomainardi/birdcp/internal/devices"
@@ -118,24 +116,13 @@ func menuSend(ctx context.Context, paths []string) error {
 
 // readyDevices are the names of the other devices that can receive now.
 func readyDevices(ctx context.Context, snap *devices.Snapshot, st *netbird.Status) []string {
-	local, err := st.LocalAddr()
+	states, err := deviceStates(ctx, snap, st, receive.DefaultPort)
 	if err != nil {
 		return nil
 	}
-	ready := make([]bool, len(snap.Devices))
-	var wg sync.WaitGroup
-	for i, d := range snap.Devices {
-		if d.IP == local || isPhone(d.OS) || snap.Verify(st, d) != nil {
-			continue
-		}
-		wg.Go(func() {
-			ready[i] = probe(ctx, local, netip.AddrPortFrom(d.IP, receive.DefaultPort)) == nil
-		})
-	}
-	wg.Wait()
 	var names []string
 	for i, d := range snap.Devices {
-		if ready[i] {
+		if states[i].kind == ready {
 			names = append(names, d.Name)
 		}
 	}
