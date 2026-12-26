@@ -57,6 +57,11 @@ type Status struct {
 	Problems []FileProblem `json:"problems,omitempty"`
 	// Fix is the next step, when the user has to do something.
 	Fix string `json:"fix,omitempty"`
+	// Conflicts is how many files both devices changed. It is not complete
+	// when ConflictsPartial is set. Only the list looks for them.
+	Conflicts        int    `json:"conflicts"`
+	ConflictsPartial bool   `json:"conflictsPartial,omitzero"`
+	ConflictsFix     string `json:"conflictsFix,omitempty"`
 }
 
 // Scan makes Syncthing look at a folder now, and waits for it. Without it, a

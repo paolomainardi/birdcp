@@ -29,6 +29,8 @@ const syncSynopsis = `sync [list] [-json]                        what is in sync
        birdcp sync [-wait <time>] <folder> <device>:     keep a folder the same on another device
        birdcp sync accept [options] [name] [folder]      accept a request
        birdcp sync decline <name>                        refuse a request
+       birdcp sync conflicts [-json] [folder]            files that both devices changed
+       birdcp sync resolve [-keep <which>] <file>        choose what stays of a conflict
        birdcp sync restore [options] [file]              bring back an old version of a file
        birdcp sync stop <folder>                         stop, and keep the files`
 
@@ -75,6 +77,10 @@ func runSync(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 			return runSyncDecline(store, args[1:], stdout, stderr)
 		case "stop":
 			return runSyncStop(ctx, store, args[1:], stdout, stderr)
+		case "conflicts":
+			return runSyncConflicts(ctx, store, args[1:], stdout, stderr)
+		case "resolve":
+			return runSyncResolve(ctx, store, args[1:], stdin, stdout, stderr)
 		case "restore":
 			return runSyncRestore(ctx, store, args[1:], stdin, stdout, stderr)
 		}
@@ -379,6 +385,7 @@ func printSync(ctx context.Context, store *syncing.Store, asJSON bool, stdout io
 	if err != nil {
 		return err
 	}
+	countConflicts(ctx, st, rows)
 	waiting := offers(st)
 	if asJSON {
 		out := syncJSON{Folders: rows, Requests: []requestJSON{}}
@@ -427,8 +434,12 @@ func printSyncRows(u *ui.UI, rows []syncing.Status) {
 	for _, r := range rows {
 		folders, names = max(folders, len(shortDir(r.Folder))), max(names, len(r.Device))
 	}
-	for _, r := range rows {
+	for i, r := range rows {
 		printSyncRow(u, r, min(folders, maxNameWidth), names)
+		// A folder can have one row for each device.
+		if i == 0 || rows[i-1].ID != r.ID {
+			printConflictCount(u, r)
+		}
 	}
 }
 

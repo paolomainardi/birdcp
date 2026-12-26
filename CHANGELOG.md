@@ -6,6 +6,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ### Added
 
+- `birdcp sync list` counts the files that both devices changed. `birdcp sync conflicts` lists them, and `birdcp sync resolve` keeps the version in use, the other one or both.
 - `birdcp sync restore` lists the synced files that were changed or deleted, and brings back the version you choose.
 
 ## [0.5.0] - 2026-12-26

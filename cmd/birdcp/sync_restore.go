@@ -153,11 +153,19 @@ func findKept(ctx context.Context, store *syncing.Store, st syncing.State, arg s
 	if !syncing.ValidPath(name) {
 		return nil, nil, fmt.Errorf("%s is where sync keeps its own files: run `birdcp sync restore %s` to see what can come back", ui.Clean(arg), syncing.Quote(folder.Path))
 	}
-	if i := slices.IndexFunc(list, func(k syncing.Kept) bool { return k.Name == name }); i >= 0 {
-		return &list[i], nil, nil
+	file := syncing.Kept{Folder: folder, Name: name}
+	for _, k := range list {
+		if of, ok := syncing.ConflictOf(k.Name); ok && of == name {
+			file.Copies = append(file.Copies, k.Path())
+		}
+		if k.Name == name {
+			file.Versions = k.Versions
+		}
+	}
+	if len(file.Versions) > 0 {
+		return &file, nil, nil
 	}
 	below := slices.DeleteFunc(list, func(k syncing.Kept) bool { return !strings.HasPrefix(k.Name, name+"/") })
-	file := syncing.Kept{Folder: folder, Name: name}
 	if info, err := os.Lstat(file.Path()); len(below) > 0 || err == nil && info.IsDir() {
 		return nil, below, nil
 	}
@@ -294,6 +302,7 @@ func printOthers(u *ui.UI, others []elsewhere) {
 // noVersions says where to look for a file that has no version here.
 func noVersions(u *ui.UI, k syncing.Kept, others []elsewhere) error {
 	u.Fail("no old version of " + ui.Clean(shortDir(k.Path())) + " is on this device")
+	printCopies(u, k)
 	printOthers(u, others)
 	found := false
 	for _, o := range others {
@@ -308,7 +317,7 @@ func noVersions(u *ui.UI, k syncing.Kept, others []elsewhere) error {
 	}
 	if found {
 		u.Line("What you restore there comes back here too.")
-	} else {
+	} else if len(k.Copies) == 0 {
 		u.Hint("a device keeps a file for 30 days when another device changes or deletes it. `birdcp sync restore` lists the ones here")
 	}
 	return errFailed
@@ -328,7 +337,16 @@ func printVersions(u *ui.UI, k syncing.Kept, others []elsewhere) {
 		}
 		u.Line(fmt.Sprintf("%3d  ", i+1), "saved ", when(v.Saved), "  ", ui.Pad(ui.Size(v.Size), 8), u.Dim(about))
 	}
+	printCopies(u, k)
 	printOthers(u, others)
+}
+
+// printCopies names what a solved conflict left, which has its own name.
+func printCopies(u *ui.UI, k syncing.Kept) {
+	for _, file := range k.Copies {
+		u.Line("A version from a conflict can come back too.")
+		u.Hint("run `birdcp sync restore " + ui.Clean(syncing.Quote(file)) + "`")
+	}
 }
 
 func printKept(u *ui.UI, list []syncing.Kept) {
@@ -360,6 +378,8 @@ type keptJSON struct {
 	Deleted bool   `json:"deleted"`
 	// Versions are the ones on this device, the newest first.
 	Versions []syncing.Version `json:"versions"`
+	// Copies are the versions from a conflict: files with their own versions.
+	Copies []string `json:"conflictCopies,omitempty"`
 	// Others is set only for one file.
 	Others []elsewhere `json:"others,omitempty"`
 }
@@ -368,7 +388,7 @@ func newKeptJSON(k syncing.Kept) keptJSON {
 	if k.Versions == nil {
 		k.Versions = []syncing.Version{}
 	}
-	return keptJSON{File: k.Path(), Folder: k.Folder.Path, Deleted: gone(k), Versions: k.Versions}
+	return keptJSON{File: k.Path(), Folder: k.Folder.Path, Deleted: gone(k), Versions: k.Versions, Copies: k.Copies}
 }
 
 func printVersionsJSON(w io.Writer, k syncing.Kept, others []elsewhere) error {
