@@ -125,14 +125,24 @@ The folder gets the same path below your home directory as on the other device. 
 birdcp sync accept notes ~/Documents/work-notes
 ```
 
-From then on, a change on one device appears on the other within seconds. If a device is off, it catches up later. Run `birdcp sync list` to see how every folder is doing.
+From then on, a change on one device appears on the other within seconds. If a device is off, it catches up later.
 
 > [!IMPORTANT]
 > In a folder you accept, the other device can change and delete files. Sync is not a backup.
 
-To leave out files such as `node_modules`, run `birdcp sync ignore ~/project node_modules` first.
+More things you can do:
 
-[More about sync](docs/sync.md): conflicts, deleted files and how to stop.
+```sh
+birdcp sync list                            # see how every folder is doing
+birdcp sync ignore ~/project node_modules   # leave files out
+birdcp sync restore ~/notes/todo.txt        # bring back an old version
+birdcp sync conflicts                       # files that both devices changed
+birdcp sync -one-way ~/photos desktop:      # only send, nothing comes back
+birdcp sync pause                           # until you run birdcp sync resume
+birdcp sync stop ~/notes                    # the files stay on both devices
+```
+
+[The sync page](docs/sync.md) explains each of them.
 
 ## Send with a right-click
 
@@ -190,7 +200,7 @@ For anything else, see [the log and the other messages](docs/reference.md#proble
 ## More documentation
 
 - [Reference](docs/reference.md): every command and option, updates and problems.
-- [Sync](docs/sync.md): conflicts, deleted files and requests.
+- [Sync](docs/sync.md): old versions, conflicts, one-way folders and more.
 - [Set up NetBird](docs/netbird.md): for whoever manages the network.
 - [Contributing](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
 
