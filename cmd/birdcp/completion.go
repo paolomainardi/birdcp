@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/paolomainardi/birdcp/internal/devices"
+	"github.com/paolomainardi/birdcp/internal/syncing"
 )
 
 //go:embed completions
@@ -69,7 +70,7 @@ func candidates(args []string, list func() []devices.Device) []string {
 	}
 	command, words, current := args[0], args[:len(args)-1], args[len(args)-1]
 	fs := newFlags("", io.Discard)
-	isCopy := false
+	isCopy, syncCommand := false, ""
 	switch command {
 	case "devices", "peers":
 		portFlag(fs)
@@ -77,6 +78,24 @@ func candidates(args []string, list func() []devices.Device) []string {
 		_, _ = receiveFlags(fs)
 	case "login":
 		loginFlags(fs)
+	case "sync":
+		if len(words) == 1 && !strings.HasPrefix(current, "-") {
+			return []string{
+				"accept\taccept a request", "decline\trefuse a request", "stop\tstop syncing a folder, and keep the files", completeFiles,
+			}
+		}
+		syncCommand = "sync"
+		if len(words) > 1 && slices.Contains([]string{"accept", "decline", "stop"}, words[1]) {
+			syncCommand, words = words[1], words[1:]
+		}
+		switch syncCommand {
+		case "sync":
+			syncFlags(fs)
+		case "accept":
+			acceptFlags(fs)
+		case "decline":
+			fromFlag(fs)
+		}
 	case "completion":
 		if len(words) == 1 {
 			return shells
@@ -121,28 +140,71 @@ func candidates(args []string, list func() []devices.Device) []string {
 				if slices.Contains([]string{"inbox", "path"}, strings.TrimPrefix(name, "-")) {
 					return []string{completeFiles}
 				}
+				if name == "from" {
+					return deviceCandidates(list(), "")
+				}
 				return nil
 			}
 		}
 	}
 	switch {
 	case strings.HasPrefix(current, "-"):
-		var out []string
-		fs.VisitAll(func(f *flag.Flag) {
-			_, help := flag.UnquoteUsage(f)
-			out = append(out, "-"+f.Name+"\t"+help)
-		})
-		return out
-	case !isCopy:
+		return flagCandidates(fs)
+	case syncCommand == "accept" && positional == 1:
+		return []string{completeFiles} // the folder to use
+	case syncCommand != "" && syncCommand != "sync":
+		if positional > 0 {
+			return nil
+		}
+		return syncCandidates(syncCommand)
+	case !isCopy && syncCommand == "":
 		return nil
 	}
 	var out []string
 	if positional > 0 {
-		for _, d := range list() {
-			out = append(out, d.Name+":\t"+d.OS)
-		}
+		out = deviceCandidates(list(), ":")
 	}
 	return append(out, completeFiles)
+}
+
+func deviceCandidates(list []devices.Device, end string) []string {
+	out := make([]string, len(list))
+	for i, d := range list {
+		out[i] = d.Name + end + "\t" + d.OS
+	}
+	return out
+}
+
+// syncCandidates offers the folders to stop, or the requests to answer.
+func syncCandidates(command string) []string {
+	store, err := syncing.DefaultStore()
+	if err != nil {
+		return nil
+	}
+	st, err := store.Load()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	if command == "stop" {
+		for _, f := range st.Folders {
+			out = append(out, f.Path+"\tin sync with "+f.Peers[0].Device)
+		}
+		return out
+	}
+	for _, r := range st.Requests {
+		out = append(out, r.Name+"\tfrom "+r.From.Device)
+	}
+	return out
+}
+
+func flagCandidates(fs *flag.FlagSet) []string {
+	var out []string
+	fs.VisitAll(func(f *flag.Flag) {
+		_, help := flag.UnquoteUsage(f)
+		out = append(out, "-"+f.Name+"\t"+help)
+	})
+	return out
 }
 
 func takesValue(fs *flag.FlagSet, name string) bool {

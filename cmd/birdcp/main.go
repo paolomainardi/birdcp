@@ -30,6 +30,7 @@ import (
 	"github.com/paolomainardi/birdcp/internal/receive"
 	"github.com/paolomainardi/birdcp/internal/send"
 	"github.com/paolomainardi/birdcp/internal/service"
+	"github.com/paolomainardi/birdcp/internal/syncing"
 	"github.com/paolomainardi/birdcp/internal/ui"
 	"github.com/paolomainardi/birdcp/internal/update"
 )
@@ -42,6 +43,7 @@ type commandHelp struct{ name, args, text string }
 var commandList = []commandHelp{
 	{"devices", "", "list your devices and which are ready"},
 	{"login", "", "sign in and save the list of your devices"},
+	{"sync", "<folder> <device>:", "keep a folder the same on another device"},
 	{"receive", "", "receive files until stopped"},
 	{"service", "install|uninstall", "receive files in the background"},
 	{"completion", "bash|fish|zsh", "print the completion script of a shell"},
@@ -98,6 +100,13 @@ func main() {
 // printError shows an error. The text after ": run" or ": see" is the way out,
 // so it gets its own line.
 func printError(u *ui.UI, err error) {
+	var known interface{ Hint() (problem, hint string) }
+	if errors.As(err, &known) {
+		problem, hint := known.Hint()
+		u.Fail(problem)
+		u.Hint(hint)
+		return
+	}
 	text := err.Error()
 	for _, sep := range []string{": run ", ": see "} {
 		if problem, hint, ok := strings.CutLast(text, sep); ok {
@@ -121,6 +130,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if args[0] == filemenu.Command {
 		runMenuSend(ctx, args[1:])
 		return nil
+	}
+	// It also has a device at the end. A file called "sync" is "./sync".
+	if args[0] == "sync" {
+		return runSync(ctx, args[1:], os.Stdin, stdout, stderr)
 	}
 	// A device at the end makes it a copy, even of a file called "devices".
 	if strings.HasSuffix(args[len(args)-1], ":") {
@@ -373,25 +386,32 @@ func runCopy(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err != nil {
 		return err
 	}
-	found := snap.Find(device)
-	switch len(found) {
-	case 0:
-		return fmt.Errorf("none of your devices is %q: run `birdcp devices` to list them, or `birdcp login` if it is new", device)
-	case 1:
-	default:
-		names := make([]string, len(found))
-		for i, d := range found {
-			names[i] = d.Name
-		}
-		return fmt.Errorf("%q matches %d devices: %s", device, len(names), strings.Join(names, ", "))
+	d, err := findDevice(snap, device)
+	if err != nil {
+		return err
 	}
-	d := found[0]
 	client, err := newClient(snap, st, d, *port)
 	if err != nil {
 		return err
 	}
 	defer announceUpdate(ctx, stdout, stderr)
 	return sendAll(ctx, client, d.Name, paths, *recursive, ui.New(stdout), ui.New(stderr))
+}
+
+// findDevice returns the only device a name can mean.
+func findDevice(snap *devices.Snapshot, name string) (devices.Device, error) {
+	found := snap.Find(name)
+	switch len(found) {
+	case 0:
+		return devices.Device{}, fmt.Errorf("none of your devices is %q: run `birdcp devices` to list them, or `birdcp login` if it is new", name)
+	case 1:
+		return found[0], nil
+	}
+	names := make([]string, len(found))
+	for i, d := range found {
+		names[i] = d.Name
+	}
+	return devices.Device{}, fmt.Errorf("%q matches %d devices: %s", name, len(names), strings.Join(names, ", "))
 }
 
 // newClient checks that d can receive from this device.
@@ -600,6 +620,14 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 			go notify.Send(context.WithoutCancel(ctx), "File from "+from.Name, name)
 		}
 	}
+	if srv.Sync, err = syncing.DefaultStore(); err != nil {
+		return err
+	}
+	if !*opts.noNotify {
+		srv.Asked = func(r syncing.Request) {
+			go notify.Send(context.WithoutCancel(ctx), r.From.Device+" wants to sync "+r.Name, "Run: birdcp sync accept")
+		}
+	}
 	if path, err := update.DefaultPath(); err == nil {
 		if *opts.noUpdate {
 			_ = os.Remove(path) // so no command mentions it
@@ -676,7 +704,19 @@ func serveWhile(ctx context.Context, srv *receive.Server, l net.Listener, addr n
 			}
 		}
 	}()
-	return srv.Serve(ctx, l)
+	engine := &syncing.Engine{Store: srv.Sync, Log: srv.Log, Port: syncing.DefaultPort, Devices: func() ([]devices.Device, error) {
+		snap, err := loadSnapshot()
+		if err != nil {
+			return nil, err
+		}
+		return snap.Devices, nil
+	}}
+	var wg sync.WaitGroup
+	wg.Go(func() { engine.Run(ctx, addr) })
+	err := srv.Serve(ctx, l)
+	cancel()
+	wg.Wait() // Syncthing ends before this process does
+	return err
 }
 
 func localAddr(ctx context.Context) (netip.Addr, error) {
@@ -690,12 +730,8 @@ func localAddr(ctx context.Context) (netip.Addr, error) {
 // authorize accepts an address only when it belongs to one of the user's
 // devices, both in the saved list and in the live NetBird status.
 func authorize(ctx context.Context, addr netip.Addr) (devices.Device, error) {
-	path, err := devices.DefaultPath()
-	if err != nil {
-		return devices.Device{}, err
-	}
 	// Read on each transfer, so a new `birdcp login` applies at once.
-	snap, err := devices.Load(path)
+	snap, err := loadSnapshot()
 	if err != nil {
 		return devices.Device{}, err
 	}
@@ -733,12 +769,16 @@ func recentStatus(ctx context.Context) (*netbird.Status, error) {
 	return st, nil
 }
 
-func state(ctx context.Context) (*devices.Snapshot, *netbird.Status, error) {
+func loadSnapshot() (*devices.Snapshot, error) {
 	path, err := devices.DefaultPath()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	snap, err := devices.Load(path)
+	return devices.Load(path)
+}
+
+func state(ctx context.Context) (*devices.Snapshot, *netbird.Status, error) {
+	snap, err := loadSnapshot()
 	if err != nil {
 		return nil, nil, err
 	}

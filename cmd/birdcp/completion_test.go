@@ -72,3 +72,33 @@ COMP_WORDS=(birdcp a.txt pho); COMP_CWORD=2; _birdcp; echo "files:${#COMPREPLY[@
 		t.Fatalf("%v: %q", err, out)
 	}
 }
+
+// TestBashDoesNotRunNames presses Tab with a name that holds a command.
+func TestBashDoesNotRunNames(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	dir := t.TempDir()
+	names := "$(touch ran)\tfrom laptop\n`touch ran`\tfrom laptop\nmy notes\tfrom laptop\ndesktop:\tLinux\n:files\n"
+	if err := os.WriteFile(filepath.Join(dir, "birdcp"), []byte("#!/bin/sh\ncat <<'END'\n"+names+"END\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script, err := completions.ReadFile("completions/birdcp.bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	test := string(script) + `
+COMP_WORDS=(birdcp sync accept ""); COMP_CWORD=3; _birdcp
+for c in "${COMPREPLY[@]}"; do eval "printf '%s\n' $c"; done`
+	cmd := exec.Command(bash, "-c", test)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+	out, err := cmd.CombinedOutput()
+	if want := "$(touch ran)\n`touch ran`\nmy notes\ndesktop:\n"; err != nil || string(out) != want {
+		t.Errorf("%v: %q, want %q", err, out, want)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ran")); err == nil {
+		t.Error("the name was run")
+	}
+}

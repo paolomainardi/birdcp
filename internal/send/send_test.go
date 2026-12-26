@@ -370,7 +370,7 @@ func TestErrorsAreForPeople(t *testing.T) {
 		{&url.Error{Op: "Put", URL: "http://x", Err: errors.New("desktop is not reachable")}, "desktop is not reachable"},
 		{&url.Error{Op: "Put", URL: "http://x", Err: io.EOF}, "connection was lost"},
 	} {
-		if got := explain(tc.err).Error(); !strings.Contains(got, tc.want) || strings.Contains(got, "http://") {
+		if got := explainCopy(tc.err).Error(); !strings.Contains(got, tc.want) || strings.Contains(got, "http://") {
 			t.Errorf("%v: %q, want %q", tc.err, got, tc.want)
 		}
 	}

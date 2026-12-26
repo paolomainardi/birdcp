@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -72,5 +73,16 @@ func TestSpinStops(t *testing.T) {
 	stop()
 	if !strings.HasSuffix(out.String(), "\r\x1b[K") {
 		t.Fatalf("line not cleared: %q", out.String())
+	}
+}
+
+func TestNullIsNoTerminal(t *testing.T) {
+	f, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if IsTerminal(os.NewFile(f.Fd(), "/dev/stdin")) {
+		t.Error("the null device is a terminal")
 	}
 }

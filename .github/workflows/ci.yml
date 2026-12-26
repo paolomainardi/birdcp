@@ -28,7 +28,13 @@ jobs:
           go-version-file: go.mod
           check-latest: true
           cache: false
+      - name: Install Syncthing for the sync test
+        run: |
+          /home/linuxbrew/.linuxbrew/bin/brew install syncthing
+          echo /home/linuxbrew/.linuxbrew/opt/syncthing/bin >> "$GITHUB_PATH"
       - run: go test -race -coverprofile=coverage.out ./...
+        env:
+          BIRDCP_TEST_SYNC: "1"
       - run: go tool cover -func=coverage.out | tail -n 1 >> "$GITHUB_STEP_SUMMARY"
 
   # Mac runners are scarce. A release pull request changes only the changelog,
@@ -47,7 +53,11 @@ jobs:
           go-version-file: go.mod
           check-latest: true
           cache: false
+      - name: Install Syncthing for the sync test
+        run: brew install syncthing
       - run: go test -race ./...
+        env:
+          BIRDCP_TEST_SYNC: "1"
       - name: Install, replace and remove the launchd service
         run: |
           go build -o "$RUNNER_TEMP/birdcp" ./cmd/birdcp

@@ -27,11 +27,20 @@ type UI struct {
 func New(w io.Writer) *UI {
 	u := &UI{w: w}
 	if f, ok := w.(*os.File); ok && os.Getenv("TERM") != "dumb" {
-		info, err := f.Stat()
-		u.Live = err == nil && info.Mode()&os.ModeCharDevice != 0
+		u.Live = IsTerminal(f)
 	}
 	u.color = u.Live && os.Getenv("NO_COLOR") == ""
 	return u
+}
+
+// IsTerminal reports whether a person is at the other end of f.
+func IsTerminal(f *os.File) bool {
+	info, err := f.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	null, err := os.Stat(os.DevNull) // also a character device
+	return err != nil || !os.SameFile(info, null)
 }
 
 func (u *UI) paint(code, s string) string {
@@ -73,6 +82,9 @@ func (u *UI) Text(s string) string {
 
 // Line prints one line.
 func (u *UI) Line(parts ...string) { fmt.Fprintln(u.w, strings.Join(parts, "")) }
+
+// Print writes text without ending the line, for a question.
+func (u *UI) Print(s string) { fmt.Fprint(u.w, s) }
 
 // OK prints a success.
 func (u *UI) OK(s string) { u.Line(u.Green("✓"), " ", u.Text(s)) }

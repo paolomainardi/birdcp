@@ -18,6 +18,7 @@ import (
 
 	"github.com/paolomainardi/birdcp/internal/devices"
 	"github.com/paolomainardi/birdcp/internal/inbox"
+	"github.com/paolomainardi/birdcp/internal/syncing"
 )
 
 // DefaultPort is the TCP port the receiver listens on.
@@ -53,6 +54,10 @@ type Server struct {
 	Log      *slog.Logger
 	// MaxSize is the largest accepted file in bytes. Zero means no limit.
 	MaxSize int64
+	// Sync keeps the requests to sync a folder. Without it, they are refused.
+	Sync *syncing.Store
+	// Asked is called for each new request to sync. It may be nil.
+	Asked func(syncing.Request)
 }
 
 // Handler returns the HTTP handler of the receiver.
@@ -90,7 +95,65 @@ func (s *Server) Handler() http.Handler {
 		}
 		s.store(w, r, from)
 	})
+	if s.Sync != nil {
+		mux.HandleFunc("POST /v1/sync", func(w http.ResponseWriter, r *http.Request) {
+			if from, ok := s.authorize(w, r); ok {
+				s.askSync(w, r, from)
+			}
+		})
+		mux.HandleFunc("GET /v1/sync/{id}", func(w http.ResponseWriter, r *http.Request) {
+			if from, ok := s.authorize(w, r); ok {
+				state, err := s.Sync.StateFor(from.Name, r.PathValue("id"))
+				if err != nil {
+					s.syncFailed(w, from, err)
+					return
+				}
+				writeJSON(w, http.StatusOK, syncing.Answer{State: state})
+			}
+		})
+	}
 	return mux
+}
+
+const maxSyncRequest = 16 << 10
+
+func (s *Server) askSync(w http.ResponseWriter, r *http.Request, from devices.Device) {
+	var ask syncing.Request
+	if err := json.UnmarshalRead(http.MaxBytesReader(w, r.Body, maxSyncRequest), &ask); err != nil {
+		http.Error(w, syncing.ErrInvalid.Error(), http.StatusBadRequest)
+		return
+	}
+	// The connection says who asks, never the request.
+	ask.From.Device = from.Name
+	answer, isNew, err := s.Sync.Ask(r.Context(), ask)
+	var missing *syncing.MissingError
+	switch {
+	case errors.As(err, &missing):
+		// The sender shows the command for this device.
+		http.Error(w, missing.Install, http.StatusFailedDependency)
+		return
+	case errors.Is(err, syncing.ErrTooMany):
+		http.Error(w, err.Error(), http.StatusTooManyRequests)
+		return
+	case errors.Is(err, syncing.ErrInvalid):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	case err != nil:
+		s.syncFailed(w, from, err)
+		return
+	}
+	if isNew {
+		s.Log.Info("asked to sync a folder", "from", from.Name, "folder", ask.Name)
+		if s.Asked != nil {
+			s.Asked(ask)
+		}
+	}
+	writeJSON(w, http.StatusOK, answer)
+}
+
+func (s *Server) syncFailed(w http.ResponseWriter, from devices.Device, err error) {
+	s.Log.Error("could not answer about a sync", "from", from.Name, "error", err)
+	http.Error(w, "the other device could not prepare the sync, its log says why", http.StatusInternalServerError)
 }
 
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request) (devices.Device, bool) {
@@ -131,7 +194,9 @@ func (s *Server) reply(w http.ResponseWriter, saved string) {
 	writeReply(w, http.StatusCreated, Reply{Name: saved, Dir: s.Dir})
 }
 
-func writeReply(w http.ResponseWriter, status int, reply Reply) {
+func writeReply(w http.ResponseWriter, status int, reply Reply) { writeJSON(w, status, reply) }
+
+func writeJSON(w http.ResponseWriter, status int, reply any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.MarshalWrite(w, reply)

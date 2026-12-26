@@ -1,11 +1,13 @@
 # bash completion for birdcp
 _birdcp() {
-  local out
+  local line
   COMPREPLY=()
-  out=$(birdcp __complete "${COMP_WORDS[@]:1:COMP_CWORD}" 2>/dev/null | cut -f1 | grep -v '^:files$')
-  # Set only now: bash 3.2 on macOS joins the words above without a space here.
-  local IFS=$'\n'
+  # The names of folders come from other devices. They are added one by one and
+  # quoted, because compgen -W would run a command inside them.
+  while IFS= read -r line; do
+    line=${line%%$'\t'*}
+    [[ -z $line || $line == :files ]] || COMPREPLY+=("$(printf '%q' "$line")")
+  done < <(birdcp __complete "${COMP_WORDS[@]:1:COMP_CWORD}" 2>/dev/null)
   # With no match here, "-o default" completes file names.
-  COMPREPLY=($(compgen -W "$out" -- "${COMP_WORDS[COMP_CWORD]}"))
 }
 complete -o default -F _birdcp birdcp
