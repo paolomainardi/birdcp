@@ -71,10 +71,12 @@ scripts/benchmark.sh desktop me@desktop.netbird.cloud
 ## What you need
 
 - Two devices with Linux or macOS.
-- NetBird on both, connected with **your own user**.
-- A NetBird network that lets your devices reach each other and tells you which ones are yours.
+- NetBird on both. Run `netbird up` on each one and sign in with the **same account**. Don't use a setup key: a device added with one belongs to nobody, and birdcp refuses it.
 
-[Set up NetBird for birdcp](docs/netbird.md) explains the last two. If somebody else manages your NetBird network, send them that page.
+What comes next depends on who manages your NetBird network:
+
+- **You do.** A new NetBird account works as it is.
+- **Somebody else does**, for example your company. Send them [Set up NetBird for birdcp](docs/netbird.md). They allow two things, once: your devices can connect to each other, and you can see the list of your own devices.
 
 ## Install
 
