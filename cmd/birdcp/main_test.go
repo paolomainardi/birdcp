@@ -106,7 +106,7 @@ func TestReceiveStopsCleanly(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	for _, args := range [][]string{nil, {"nope"}, {"main.go"}, {"desktop:"}, {"main.go", ":"}, {"main.go", "desktop"}, {"main.go", "desktop:dir"}, {"service"}, {"receive", "-port", "0"}, {"receive", "-max-size", "-1"}} {
+	for _, args := range [][]string{nil, {"nope"}, {"main.go"}, {"desktop:"}, {"main.go", ":"}, {"main.go", "desktop"}, {"main.go", "desktop:dir"}, {"service"}, {"receive", "-port", "0"}, {"receive", "-max-size", "-1"}, {"history", "a", "desktop:"}, {"history", "-n", "-1"}} {
 		var out bytes.Buffer
 		if err := run(t.Context(), args, &out, &out); !errors.Is(err, errUsage) || out.Len() == 0 {
 			t.Errorf("%v: err = %v, output %q", args, err, out.String())
@@ -233,5 +233,8 @@ func TestArrivalNote(t *testing.T) {
 		if got := arrivalNote(a, "/in"); got != want {
 			t.Errorf("%+v, want %+v", got, want)
 		}
+	}
+	if got := arrivalPath(receive.Arrival{Name: "a.txt"}, "/link/../in/"); got != "/link/../in/a.txt" {
+		t.Errorf("path %q", got)
 	}
 }
