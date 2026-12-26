@@ -4,6 +4,9 @@ set -eu
 cd "$(dirname "$0")/.."
 CGO_ENABLED=0 GOOS=linux go build -trimpath -o dist/demo/birdcp ./cmd/birdcp
 docker run --rm --cap-add NET_ADMIN -v "$PWD:/src" -w /src --entrypoint sh ghcr.io/charmbracelet/vhs:v2.0.1 -c "
-  set -e; apt-get -qq update; apt-get -qq install -y iproute2 > /dev/null
+  set -e; apt-get -qq update; apt-get -qq install -y iproute2 curl tmux > /dev/null
+  curl -fsSL https://github.com/syncthing/syncthing/releases/download/v2.2.0/syncthing-linux-amd64-v2.2.0.tar.gz -o /tmp/s.tgz
+  echo \"7482a95771c7ac7adf1b59dd1c471ca11ab54387c35557a209d09a7b363dcda4  /tmp/s.tgz\" | sha256sum -c -
+  tar xzf /tmp/s.tgz -C /usr/local/bin --strip-components=1 syncthing-linux-amd64-v2.2.0/syncthing
   cp dist/demo/birdcp /usr/local/bin/ && sh demo/setup.sh && vhs demo/demo.tape
   chown $(id -u):$(id -g) demo/demo.gif"
