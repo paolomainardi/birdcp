@@ -164,14 +164,14 @@ func TestCancelledRequestsGoAway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := currentRequests(t.Context(), store, func(_ context.Context, device, _ string) (string, error) {
+	st, err := currentRequests(t.Context(), store, func(_ context.Context, device, _ string) (syncing.Answer, error) {
 		switch device {
 		case "wanted":
-			return syncing.Accepted, nil
+			return syncing.Answer{State: syncing.Accepted}, nil
 		case "offline":
-			return "", errors.New("offline")
+			return syncing.Answer{}, errors.New("offline")
 		}
-		return syncing.Unknown, nil
+		return syncing.Answer{State: syncing.Unknown}, nil
 	})
 	var left []string
 	for _, r := range st.Requests {

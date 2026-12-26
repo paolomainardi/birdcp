@@ -1,6 +1,7 @@
 package syncing
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,6 +26,14 @@ const (
 type Answer struct {
 	SyncthingID string `json:"syncthingId,omitempty"`
 	State       string `json:"state"`
+	// OneWay means that the device understands one-way folders. An older birdcp
+	// would sync them both ways.
+	OneWay bool `json:"oneWay,omitzero"`
+	// Received is how far a one-way folder has followed the device that asks,
+	// as a sequence number of its Syncthing. It is 0 while something is missing.
+	Received int64 `json:"received,omitzero"`
+	// Changed is how many files of it were changed there.
+	Changed int `json:"changed,omitzero"`
 }
 
 const maxRequests = 20
@@ -42,9 +51,13 @@ func (s *Store) Ask(ctx context.Context, r Request) (answer Answer, isNew bool, 
 	if err != nil {
 		return Answer{}, false, err
 	}
-	answer = Answer{SyncthingID: id, State: Waiting}
+	answer = Answer{SyncthingID: id, State: Waiting, OneWay: true}
 	err = s.Update(func(st *State) error {
-		if f, ok := st.Folder(r.ID); ok && f.Has(r.From.Device) {
+		f, ok := st.Folder(r.ID)
+		if ok && cmp.Or(f.Mode, TwoWay) != r.Mode() {
+			return ErrMode
+		}
+		if ok && f.Has(r.From.Device) {
 			f.SetPeer(r.From) // it can have a new Syncthing
 			answer.State = Accepted
 			return nil
@@ -102,6 +115,9 @@ func (s *Store) Accept(r Request, dir string, merge bool) (Folder, error) {
 		}
 		r = st.Requests[i]
 		if f, ok := st.Folder(r.ID); ok {
+			if cmp.Or(f.Mode, TwoWay) != r.Mode() {
+				return ErrMode
+			}
 			// One more device for a folder that is here: it gets all its files.
 			if _, err := os.Stat(filepath.Join(f.Path, marker)); err != nil {
 				return fmt.Errorf("%s is not there now: bring it back first", f.Path)
@@ -123,6 +139,9 @@ func (s *Store) Accept(r Request, dir string, merge bool) (Folder, error) {
 				return err
 			}
 			out = Folder{ID: r.ID, Path: path, Peers: []Peer{r.From}}
+			if r.OneWay {
+				out.Mode = ReceiveOnly
+			}
 			st.Folders = append(st.Folders, out)
 		}
 		st.Requests = slices.Delete(st.Requests, i, i+1)
@@ -151,9 +170,14 @@ func (s *Store) Decline(r Request) error {
 }
 
 // Share remembers that this device syncs a folder with a peer.
-func (s *Store) Share(id, path string, p Peer) error {
+func (s *Store) Share(id, path string, p Peer) error { return s.share(id, path, p, "") }
+
+func (s *Store) share(id, path string, p Peer, mode Mode) error {
 	return s.Update(func(st *State) error {
 		if f, ok := st.Folder(id); ok {
+			if f.Mode != mode {
+				return ErrMode
+			}
 			f.SetPeer(p)
 			return nil
 		}
@@ -161,7 +185,7 @@ func (s *Store) Share(id, path string, p Peer) error {
 		if err != nil {
 			return err
 		}
-		st.Folders = append(st.Folders, Folder{ID: id, Path: path, Peers: []Peer{p}})
+		st.Folders = append(st.Folders, Folder{ID: id, Path: path, Peers: []Peer{p}, Mode: mode})
 		return nil
 	})
 }

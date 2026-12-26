@@ -416,7 +416,7 @@ func TestTwoDevices(t *testing.T) {
 		t.Fatal(err)
 	}
 	status := func(s *Store, other *Store, me string) Status {
-		rows, _, err := s.Status(ctx, func(_ context.Context, _, id string) (string, error) { return other.StateFor(me, id) }, nil)
+		rows, _, err := s.Status(ctx, func(ctx context.Context, _, id string) (Answer, error) { return other.AnswerFor(ctx, me, id) }, nil)
 		if err != nil || len(rows) != 1 {
 			t.Fatalf("status: %+v, %v", rows, err)
 		}

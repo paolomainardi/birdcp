@@ -30,6 +30,8 @@ type Folder struct {
 	ID    string `json:"id"`
 	Path  string `json:"path"`
 	Peers []Peer `json:"peers"`
+	// Mode is empty for a folder that syncs both ways.
+	Mode Mode `json:"mode,omitzero"`
 	// Paused stops the sync until the user resumes it.
 	Paused bool `json:"paused,omitzero"`
 }
@@ -42,11 +44,13 @@ type Request struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Dir is where the folder is on the other device, below the home directory.
-	Dir   string    `json:"dir,omitempty"`
-	Files int       `json:"files"`
-	Size  int64     `json:"size"`
-	From  Peer      `json:"from"`
-	At    time.Time `json:"at"`
+	Dir   string `json:"dir,omitempty"`
+	Files int    `json:"files"`
+	Size  int64  `json:"size"`
+	// OneWay means the other device only sends.
+	OneWay bool      `json:"oneWay,omitzero"`
+	From   Peer      `json:"from"`
+	At     time.Time `json:"at"`
 }
 
 func (r Request) is(id, device string) bool { return r.ID == id && r.From.Device == device }

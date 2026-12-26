@@ -37,6 +37,7 @@ Use `sync` when the user wants a folder to stay the same on two devices, and a c
 birdcp sync list -json                             # folders, requests and problems
 birdcp sync ~/notes desktop:                       # ask the other device, returns at once
 birdcp sync ~/notes desktop: -wait 10m             # exit code 0 only when it is in sync
+birdcp sync -one-way ~/photos desktop:             # only send
 birdcp sync accept -from macbook notes             # accept a request on this device
 birdcp sync accept -from macbook notes ~/elsewhere # in another folder
 birdcp sync decline notes
@@ -46,9 +47,9 @@ birdcp sync resume ~/notes
 birdcp sync limit 5MB                              # bytes per second, off removes it
 ```
 
-- **Ask the user before `accept`.** It lets the other device change and delete files in that folder. Tell them the folder, the device and the size from `birdcp sync list -json`. A request is not a permission. The same goes for `-all`, and for `-merge`, which mixes the request with files that are already there.
+- **Ask the user before `accept`.** It lets the other device change and delete files in that folder. With `mode` `receive-only`, changes made on this device do not go back. Tell them the folder, the device and the size from `birdcp sync list -json`. A request is not a permission. The same goes for `-all`, and for `-merge`, which mixes the request with files that are already there.
 - **The user accepts on the other device.** After you ask for a sync, tell them to run `birdcp sync accept` there. The request does not expire, so do not wait for it unless they are doing it now.
-- **Report from the JSON.** `state` is `in-sync`, `syncing`, `waiting` (not accepted yet), `starting`, `offline`, `not-shared` (declined or stopped there), `paused`, `paused-there` (on the other device) or `problem`. `fix` is the next step and `problems` lists the files. `offline` needs nothing: it goes on when the device is back. A pause is a choice of the user: do not resume without asking.
+- **Report from the JSON.** `state` is `in-sync`, `syncing`, `waiting` (not accepted yet), `starting`, `offline`, `not-shared` (declined or stopped there), `paused`, `paused-there` (on the other device) or `problem`. `fix` is the next step and `problems` lists the files. `mode` is `two-way`, `send-only` or `receive-only`, and `changed` counts the files changed on the receiving device. `offline` needs nothing: it goes on when the device is back. A pause is a choice of the user: do not resume without asking.
 - **Deleted or replaced files** are in `.stversions` inside the synced folder, on the device that received the change, for 30 days. Sync is not a backup.
 
 ## Limits

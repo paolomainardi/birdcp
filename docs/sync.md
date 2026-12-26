@@ -1,17 +1,18 @@
 # Sync a folder
 
-`birdcp sync` keeps a folder the same on two of your devices, in both directions. [The README](../README.md#sync-a-folder) shows how to start.
+`birdcp sync` keeps a folder the same on two of your devices, in both directions or [one way](#one-way). [The README](../README.md#sync-a-folder) shows how to start.
 
-| Command                              | What it does                                               |
-| ------------------------------------ | ---------------------------------------------------------- |
-| `birdcp sync list`                   | Shows the folders in sync, the requests and what needs you |
-| `birdcp sync <folder> <device>:`     | Asks a device to sync a folder                             |
-| `birdcp sync accept [name] [folder]` | Accepts a request, in another folder if you give one       |
-| `birdcp sync decline <name>`         | Refuses a request                                          |
-| `birdcp sync stop <folder>`          | Stops the sync. The files stay on both devices             |
-| `birdcp sync pause [folder]`         | Stops for a while, one folder or all of them               |
-| `birdcp sync resume [folder]`        | Goes on after a pause                                      |
-| `birdcp sync limit [<speed>\|off]`   | Shows, sets or removes a speed limit                       |
+| Command                                   | What it does                                               |
+| ----------------------------------------- | ---------------------------------------------------------- |
+| `birdcp sync list`                        | Shows the folders in sync, the requests and what needs you |
+| `birdcp sync <folder> <device>:`          | Asks a device to sync a folder                             |
+| `birdcp sync -one-way <folder> <device>:` | The same, but only sends                                   |
+| `birdcp sync accept [name] [folder]`      | Accepts a request, in another folder if you give one       |
+| `birdcp sync decline <name>`              | Refuses a request                                          |
+| `birdcp sync stop <folder>`               | Stops the sync. The files stay on both devices             |
+| `birdcp sync pause [folder]`              | Stops for a while, one folder or all of them               |
+| `birdcp sync resume [folder]`             | Goes on after a pause                                      |
+| `birdcp sync limit [<speed>\|off]`        | Shows, sets or removes a speed limit                       |
 
 ## What happens to your files
 
@@ -21,6 +22,25 @@
 - **Files that are already there** when you accept are mixed with the new ones only after you say yes.
 
 The kept files are in the hidden `.stversions` folder, inside the synced one. Sync is not a backup: when you delete or change a file yourself, your own device keeps no copy.
+
+## One way
+
+`-one-way` only sends. Use it for photos, or for a copy of a folder that must not change yours:
+
+```sh
+birdcp sync -one-way ~/photos desktop:
+```
+
+The other device shows `one way, from macbook` before you accept. What you change, add or delete there stays there, and `birdcp sync list` counts it as `changed here`.
+
+When you change or delete one of those files on the sending device:
+
+- **The new version arrives**, also for a file that was deleted there.
+- **The version of the receiving device stays** next to it, with `sync-conflict` in its name.
+
+To get the original of one file back, run `touch <file>` on the sending device. To start again with the whole folder, run `birdcp sync stop <folder>` on both devices and move the folder away on the receiving one. Then ask again, and accept.
+
+The direction belongs to the folder, so all its devices have the same one. To change it, stop the sync on both devices and ask again. Both devices need a birdcp that knows `-one-way`.
 
 ## Pause it or slow it down
 

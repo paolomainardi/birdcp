@@ -111,12 +111,12 @@ func (s *Server) Handler() http.Handler {
 		})
 		mux.HandleFunc("GET /v1/sync/{id}", func(w http.ResponseWriter, r *http.Request) {
 			if from, ok := s.authorize(w, r); ok {
-				state, err := s.Sync.StateFor(from.Name, r.PathValue("id"))
+				answer, err := s.Sync.AnswerFor(r.Context(), from.Name, r.PathValue("id"))
 				if err != nil {
 					s.syncFailed(w, from, err)
 					return
 				}
-				writeJSON(w, http.StatusOK, syncing.Answer{State: state})
+				writeJSON(w, http.StatusOK, answer)
 			}
 		})
 	}
@@ -142,6 +142,9 @@ func (s *Server) askSync(w http.ResponseWriter, r *http.Request, from devices.De
 		return
 	case errors.Is(err, syncing.ErrTooMany):
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
+		return
+	case errors.Is(err, syncing.ErrMode):
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	case errors.Is(err, syncing.ErrInvalid):
 		http.Error(w, err.Error(), http.StatusBadRequest)
