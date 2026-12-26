@@ -4,6 +4,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
 ### Added
 
 - `Send with birdcp` in the right-click menu of Finder, Files, Dolphin, Nemo and Thunar. `birdcp service install` adds it, and `-no-menu` leaves it out.
@@ -49,7 +51,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 - `birdcp completion` prints the completion script for bash, fish and zsh.
 - `birdcp skill` prints a skill that teaches AI coding agents to use birdcp, and `birdcp skill install` installs it.
 
-[Unreleased]: https://github.com/paolomainardi/birdcp/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/paolomainardi/birdcp/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/paolomainardi/birdcp/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/paolomainardi/birdcp/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/paolomainardi/birdcp/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/paolomainardi/birdcp/compare/v0.1.0...v0.1.1
