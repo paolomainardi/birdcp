@@ -168,17 +168,17 @@ func namedAll(list []devices.Device) bool {
 
 // sendToEach sends to one device after the other. A device that fails does not
 // stop the others.
-func sendToEach(ctx context.Context, to []target, paths []string, recursive bool, stdout, stderr io.Writer) error {
+func sendToEach(ctx context.Context, to []target, files parcel, stdout, stderr io.Writer) error {
 	out, errOut := ui.New(stdout), ui.New(stderr)
 	if len(to) == 1 {
-		return sendAll(ctx, to[0], paths, recursive, out, errOut)
+		return sendAll(ctx, to[0], files, out, errOut)
 	}
 	var failed []string
 	for i, t := range to {
 		if i > 0 {
 			out.Line()
 		}
-		err := sendAll(ctx, t, paths, recursive, out, errOut)
+		err := sendAll(ctx, t, files, out, errOut)
 		if ctx.Err() != nil {
 			for _, rest := range to[i:] {
 				failed = append(failed, rest.name)

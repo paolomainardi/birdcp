@@ -137,7 +137,7 @@ func candidates(args []string, list func() []devices.Device) []string {
 	positional := 0
 	for i := 0; i < len(words); i++ {
 		name, isFlag := strings.CutPrefix(words[i], "-")
-		if !isFlag {
+		if !isFlag || name == "" { // "-" alone is the output of a command
 			positional++
 			continue
 		}
@@ -193,6 +193,14 @@ func targetCandidates(words []string, list []devices.Device) []string {
 		}
 		used = append(used, word)
 	}
+	piped := slices.Contains(words, pipedInput)
+	if piped {
+		for i, word := range used { // each one can be "device:name"
+			if device, _, ok := strings.Cut(word, ":"); ok {
+				used[i] = device + ":"
+			}
+		}
+	}
 	out := deviceCandidates(list, ":")
 	if !namedAll(list) {
 		out = append(out, allDevices+":\tevery other device that is ready")
@@ -201,7 +209,7 @@ func targetCandidates(words []string, list []devices.Device) []string {
 		name, _, _ := strings.Cut(c, "\t")
 		return slices.Contains(used, name)
 	})
-	if slices.ContainsFunc(used, isTarget) {
+	if piped || slices.ContainsFunc(used, isTarget) {
 		return out
 	}
 	return append(out, completeFiles)

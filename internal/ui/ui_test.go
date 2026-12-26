@@ -60,6 +60,9 @@ func TestBarLine(t *testing.T) {
 	if want := "↑ big.bin  ━━━━━━━━━━──────────  50%  500 B/s  2s left"; got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
+	if got, want := b.line(1500, -1, time.Second), "↑ big.bin  Sending  1.5 kB"; got != want {
+		t.Fatalf("unknown total: got %q, want %q", got, want)
+	}
 	if got := b.line(2000, 1000, time.Second); !strings.Contains(got, "100%") {
 		t.Fatalf("a growing file: %q", got)
 	}
