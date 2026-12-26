@@ -15,7 +15,7 @@
 | Command                              | What it does                                                      |
 | ------------------------------------ | ----------------------------------------------------------------- |
 | `birdcp <file>... <device>:`         | Sends files. Add `-r` for folders                                 |
-| `birdcp sync`                        | Shows the folders in sync. [All the sync commands](sync.md)       |
+| `birdcp sync list`                   | Shows the folders in sync. [All the sync commands](sync.md)       |
 | `birdcp status`                      | Says whether this device is signed in and ready, and what is missing |
 | `birdcp devices`                     | Lists your devices and which are ready                            |
 | `birdcp login`                       | Signs in and saves the list of your devices                       |

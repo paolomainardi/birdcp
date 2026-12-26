@@ -4,7 +4,7 @@
 
 | Command                              | What it does                                               |
 | ------------------------------------ | ---------------------------------------------------------- |
-| `birdcp sync`                        | Shows the folders in sync, the requests and what needs you |
+| `birdcp sync list`                   | Shows the folders in sync, the requests and what needs you |
 | `birdcp sync <folder> <device>:`     | Asks a device to sync a folder                             |
 | `birdcp sync accept [name] [folder]` | Accepts a request, in another folder if you give one       |
 | `birdcp sync decline <name>`         | Refuses a request                                          |
@@ -21,7 +21,7 @@ The kept files are in the hidden `.stversions` folder, inside the synced one. Sy
 
 ## If something is wrong
 
-`birdcp sync` says what is wrong with each folder, and what to do.
+`birdcp sync list` says what is wrong with each folder, and what to do.
 
 - **A device is off.** It catches up when it is back.
 - **A folder is not there**, for example because its disk is not connected. The sync of that folder stops, and nothing is deleted on the other device.
@@ -38,7 +38,7 @@ You can sync a folder with several devices: ask each of them from the same one. 
 No command waits for an answer without a terminal.
 
 ```sh
-birdcp sync -json                            # folders, requests and problems
+birdcp sync list -json                       # folders, requests and problems
 birdcp sync -wait 10m ~/notes desktop:       # ends when the folder is in sync
 birdcp sync accept -from macbook notes       # accepts one request
 birdcp sync accept -all                      # accepts all of them

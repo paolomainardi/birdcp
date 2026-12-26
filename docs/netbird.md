@@ -64,7 +64,7 @@ birdcp devices
 | A device is not in the list                              | Step 3: it was not connected with your user                    |
 | `this device does not belong to the signed-in user`      | Step 2, or step 3 for this device                              |
 | `not reachable`, or `birdcp does not answer`             | Step 1: no policy connects the two devices on port `44144`     |
-| `birdcp sync` stays on `connecting`                       | Step 1: the policy does not allow port `44145`                 |
+| `birdcp sync list` stays on `connecting`                 | Step 1: the policy does not allow port `44145`                 |
 | `online, birdcp is not running`                          | NetBird is fine. Run `birdcp service install` on that device   |
 | `ready`                                                  | Nothing                                                        |
 

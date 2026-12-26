@@ -61,7 +61,10 @@ func TestSyncWithoutTerminal(t *testing.T) {
 			t.Errorf("missing %q in (%v):\n%s", want, err, out)
 		}
 	}
-	out, err = syncOut(t, "-json")
+	if list, err := syncOut(t, "list"); err != nil || list != out {
+		t.Errorf("list is not the same (%v):\n%s", err, list)
+	}
+	out, err = syncOut(t, "list", "-json")
 	for _, want := range []string{`"folders": []`, `"folderHasFiles": true`, `"from": "desktop"`} {
 		if err != nil || !strings.Contains(out, want) {
 			t.Errorf("missing %q in (%v):\n%s", want, err, out)
@@ -79,6 +82,7 @@ func TestSyncMistakes(t *testing.T) {
 	setup(t)
 	for want, args := range map[string][]string{
 		"the device is missing":            {"notes"},
+		"none of your devices is \"gone\"": {"list", "gone:"}, // a folder called "list"
 		"the folder is missing":            {"desktop:"},
 		"none of your devices is \"nope\"": {"notes", "nope:"},
 		"is not in sync":                   {"stop", "notes"},
@@ -130,12 +134,13 @@ func TestCompleteSync(t *testing.T) {
 	})
 	list := func() []devices.Device { return []devices.Device{{Name: "desktop"}} }
 	for want, args := range map[string][]string{
-		"accept\taccept a request":      {"sync", ""},
-		"notes\tfrom desktop":           {"sync", "accept", ""},
-		"/h/work\tin sync with desktop": {"sync", "stop", ""},
-		"desktop\t":                     {"sync", "accept", "-from", ""},
-		"desktop:\t":                    {"sync", "folder", ""},
-		completeFiles:                   {"sync", "accept", "notes", ""},
+		"accept\taccept a request":                               {"sync", ""},
+		"-json\tprint the state as JSON, for scripts and agents": {"sync", "list", "-"},
+		"notes\tfrom desktop":                                    {"sync", "accept", ""},
+		"/h/work\tin sync with desktop":                          {"sync", "stop", ""},
+		"desktop\t":                                              {"sync", "accept", "-from", ""},
+		"desktop:\t":                                             {"sync", "folder", ""},
+		completeFiles:                                            {"sync", "accept", "notes", ""},
 	} {
 		if got := candidates(args, list); !slices.Contains(got, want) {
 			t.Errorf("%q: missing %q in %q", args, want, got)

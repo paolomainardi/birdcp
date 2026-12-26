@@ -4,6 +4,10 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+### Added
+
+- `birdcp sync list` shows the folders in sync, the requests and the problems, like `birdcp sync` without arguments.
+
 ## [0.4.0] - 2026-12-26
 
 ### Changed
