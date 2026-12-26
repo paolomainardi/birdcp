@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -38,21 +39,24 @@ func runSyncPause(ctx context.Context, store *syncing.Store, args []string, paus
 		u.Line("No folder is in sync yet.")
 		return nil
 	}
-	id, what, undo := "", count(len(st.Folders), "folder"), "birdcp sync resume"
+	id, what, undo := "", "", "birdcp sync resume"
+	chosen := st.Folders
 	if len(args) == 1 {
 		f, err := st.Lookup(args[0])
 		if err != nil {
 			return err
 		}
 		id, what, undo = f.ID, u.Bold(ui.Clean(f.Name())), undo+" "+syncing.Quote(f.Path)
+		chosen = []syncing.Folder{f}
 	}
-	if !pause && !slices.ContainsFunc(st.Folders, func(f syncing.Folder) bool { return f.Paused && (id == "" || f.ID == id) }) {
-		if id == "" {
-			what = "any folder"
+	if !pause {
+		chosen = slices.DeleteFunc(slices.Clone(chosen), func(f syncing.Folder) bool { return !f.Paused })
+		if len(chosen) == 0 {
+			u.Line("Nothing to resume: this device did not pause " + cmp.Or(what, "any folder") + ".")
+			return nil
 		}
-		u.Line("Nothing to resume: this device did not pause " + what + ".")
-		return nil
 	}
+	what = cmp.Or(what, count(len(chosen), "folder"))
 	if err := store.SetPaused(ctx, id, pause); err != nil {
 		return err
 	}

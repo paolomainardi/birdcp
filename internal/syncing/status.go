@@ -90,9 +90,6 @@ func (s *Store) Status(ctx context.Context, ask AskDevice, keep func(Status) boo
 	for _, f := range st.Folders {
 		for _, p := range f.Peers {
 			row := Status{ID: f.ID, Folder: f.Path, Device: p.Device}
-			if f.Paused {
-				row.State, row.Fix = Paused, "run `birdcp sync resume "+Quote(f.Path)+"`"
-			}
 			if keep == nil || keep(row) {
 				rows, ids = append(rows, row), append(ids, p.SyncthingID)
 			}
@@ -114,9 +111,11 @@ func (s *Store) Status(ctx context.Context, ask AskDevice, keep func(Status) boo
 	// It fails while Syncthing starts. Then nothing is connected yet.
 	_ = api.get(ctx, "/rest/system/connections", nil, &conns)
 	var wg sync.WaitGroup
+	paused := api.paused(ctx, st)
 	for i, id := range ids {
-		if rows[i].State == Paused {
-			continue // Syncthing knows nothing more about it
+		if paused[rows[i].ID] { // Syncthing knows nothing more about it
+			rows[i].State, rows[i].Fix = Paused, "run `birdcp sync resume "+Quote(rows[i].Folder)+"`"
+			continue
 		}
 		wg.Go(func() { api.fill(ctx, &rows[i], id, conns.Connections[id].Connected, ask) })
 	}
@@ -151,7 +150,7 @@ func (a *api) fill(ctx context.Context, row *Status, syncthingID string, connect
 	}
 	errThere := a.get(ctx, "/rest/db/completion", url.Values{"folder": {row.ID}, "device": {syncthingID}}, &there)
 	if connected && there.RemoteState == "paused" {
-		row.State, row.Fix = PausedThere, "on "+row.Device+", run `birdcp sync resume`"
+		row.State, row.Fix = PausedThere, "on "+row.Device+", run `birdcp sync resume <folder>`"
 		return
 	}
 	if errHere != nil || errThere != nil || !connected || there.RemoteState != "valid" {

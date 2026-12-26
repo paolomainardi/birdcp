@@ -86,6 +86,28 @@ func (s *Store) noticed(ctx context.Context, done func(*api) (bool, error)) (boo
 	}
 }
 
+// paused returns the folders that are paused. One that still syncs, because the
+// service has not followed yet, is not among them.
+func (a *api) paused(ctx context.Context, st State) map[string]bool {
+	out := map[string]bool{}
+	for _, f := range st.Folders {
+		if f.Paused {
+			out[f.ID] = true
+		}
+	}
+	if len(out) == 0 {
+		return out
+	}
+	var running []folderXML
+	_ = a.get(ctx, "/rest/config/folders", nil, &running) // without it, nothing syncs
+	for _, f := range running {
+		if !f.Paused {
+			delete(out, f.ID)
+		}
+	}
+	return out
+}
+
 // limits are the options of Syncthing that can change while it runs. Its unit
 // is 1024 bytes per second, and 0 means no limit.
 type limits struct {

@@ -36,7 +36,7 @@ func TestPauseAndLimitCommands(t *testing.T) {
 		{"list", []string{"/h/notes  desktop  paused", "birdcp sync resume /h/notes"}},
 		{"list -json", []string{`"state": "paused"`}},
 		{"resume work", []string{"Nothing to resume"}},
-		{"resume", []string{"Resumed 2 folders"}},
+		{"resume", []string{"Resumed 1 folder."}},
 		{"resume", []string{"Nothing to resume"}},
 		{"pause", []string{"Paused 2 folders", "birdcp sync resume"}},
 		{"limit", []string{"no speed limit", "birdcp sync limit 5MB"}},
