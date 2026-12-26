@@ -104,6 +104,12 @@ Sync it? [y/N] y
 ✓ notes syncs with macbook in ~/notes
 ```
 
+The folder gets the same path below your home directory as on the other device. To put it somewhere else, name the request and the folder:
+
+```sh
+birdcp sync accept notes ~/Documents/work-notes
+```
+
 From then on, a change on one device appears on the other within seconds. If a device is off, it catches up later. Run `birdcp sync` to see how every folder is doing.
 
 > [!IMPORTANT]
