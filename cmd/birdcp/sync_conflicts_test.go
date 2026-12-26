@@ -44,6 +44,17 @@ func TestConflicts(t *testing.T) {
 	if out, err := syncOut(t, "conflicts", filepath.Join(notes, "sub")); err != nil || !strings.Contains(out, "No conflicts") {
 		t.Errorf("another folder: %v\n%s", err, out)
 	}
+	// Home directories can be behind a link, and temporary ones are on a Mac.
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Dir(notes), link); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := syncOut(t, "conflicts", filepath.Join(link, "notes", "a.txt")); err != nil || !strings.Contains(out, recent) {
+		t.Errorf("behind a link: %v\n%s", err, out)
+	}
+	if out, err := syncOut(t, "resolve", filepath.Join(link, "notes", "a.txt")); !errors.Is(err, errUsage) || !strings.Contains(out, "say what to keep") {
+		t.Errorf("behind a link: %v\n%s", err, out)
+	}
 	file := filepath.Join(notes, "a.txt")
 	for want, args := range map[string][]string{
 		"say what to keep":         {file},

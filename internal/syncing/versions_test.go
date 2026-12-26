@@ -242,7 +242,14 @@ func TestLocate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The temporary folder of a Mac is behind a link, and here the synced folder
+	// is gone too.
+	if err := os.Symlink(home, filepath.Join(home, "var")); err != nil {
+		t.Fatal(err)
+	}
+	st.Folders = append(st.Folders, Folder{ID: "3", Path: home + "/var/away"})
 	for path, want := range map[string]string{
+		home + "/var/notes/gone/a.txt": "1 gone/a.txt", home + "/var/away/b/a.txt": "3 b/a.txt", home + "/away/a.txt": "3 a.txt",
 		home + "/notes": "1 .", home + "/notes/a.txt": "1 a.txt", home + "/notes/gone/b/a.txt": "1 gone/b/a.txt",
 		home + "/link/a.txt": "1 a.txt", home + "/link": "1 .", home + "/deep/a.txt": "1 sub/a.txt",
 		home + "/notes/file": "1 file", "/gone/work/x/y": "2 x/y",

@@ -146,7 +146,7 @@ func candidates(args []string, list func() []devices.Device) []string {
 	positional := 0
 	for i := 0; i < len(words); i++ {
 		name, isFlag := strings.CutPrefix(words[i], "-")
-		if !isFlag {
+		if !isFlag || name == "" { // "-" alone is the output of a command
 			positional++
 			continue
 		}
@@ -184,9 +184,44 @@ func candidates(args []string, list func() []devices.Device) []string {
 	case !isCopy && syncCommand == "":
 		return nil
 	}
-	var out []string
-	if positional > 0 {
-		out = deviceCandidates(list(), ":")
+	if positional == 0 {
+		return []string{completeFiles}
+	}
+	if isCopy {
+		return targetCandidates(words, list())
+	}
+	return append(deviceCandidates(list(), ":"), completeFiles)
+}
+
+// targetCandidates offers the devices that are not in words yet. After the
+// first one, only devices can follow.
+func targetCandidates(words []string, list []devices.Device) []string {
+	var used []string
+	for _, word := range words {
+		if word == ":" && len(used) > 0 { // bash splits "desktop:" in two
+			used[len(used)-1] += word
+			continue
+		}
+		used = append(used, word)
+	}
+	piped := slices.Contains(words, pipedInput)
+	if piped {
+		for i, word := range used { // each one can be "device:name"
+			if device, _, ok := strings.Cut(word, ":"); ok {
+				used[i] = device + ":"
+			}
+		}
+	}
+	out := deviceCandidates(list, ":")
+	if !namedAll(list) {
+		out = append(out, allDevices+":\tevery other device that is ready")
+	}
+	out = slices.DeleteFunc(out, func(c string) bool {
+		name, _, _ := strings.Cut(c, "\t")
+		return slices.Contains(used, name)
+	})
+	if piped || slices.ContainsFunc(used, isTarget) {
+		return out
 	}
 	return append(out, completeFiles)
 }

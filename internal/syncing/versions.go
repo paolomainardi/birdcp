@@ -275,18 +275,9 @@ func (st State) Locate(file string) (f Folder, name string, ok bool) {
 	if err != nil {
 		return Folder{}, "", false
 	}
-	// The last name is not followed: a link can be where the file was.
-	dir, rest := filepath.Dir(abs), filepath.Base(abs)
+	dir, name := realParent(abs), "."
 	for {
-		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
-			dir = resolved
-			break
-		}
-		dir, rest = filepath.Dir(dir), filepath.Join(filepath.Base(dir), rest)
-	}
-	dir, name = filepath.Join(dir, rest), "."
-	for {
-		if f, ok := st.only(func(f Folder) bool { return same(f.Path, dir) }); ok {
+		if f, ok := st.only(func(f Folder) bool { return same(f.Path, dir) || realParent(f.Path) == dir }); ok {
 			return f, filepath.ToSlash(name), true
 		}
 		parent := filepath.Dir(dir)
@@ -294,6 +285,18 @@ func (st State) Locate(file string) (f Folder, name string, ok bool) {
 			return Folder{}, "", false
 		}
 		dir, name = parent, filepath.Join(filepath.Base(dir), name)
+	}
+}
+
+// realParent follows the links in the part of a path that exists. It does not
+// follow the last name: a link can be where a file was.
+func realParent(path string) string {
+	dir, rest := filepath.Dir(path), filepath.Base(path)
+	for {
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(resolved, rest)
+		}
+		dir, rest = filepath.Dir(dir), filepath.Join(filepath.Base(dir), rest)
 	}
 }
 
