@@ -1,6 +1,7 @@
 package syncing
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"fmt"
@@ -211,12 +212,18 @@ func (s *Store) api(key string) *api {
 }
 
 func (a *api) get(ctx context.Context, path string, query url.Values, out any) error {
-	return a.do(ctx, http.MethodGet, path, query, out)
+	return a.do(ctx, http.MethodGet, path, query, nil, out)
 }
 
-// do reads the answer into out, unless it is nil.
-func (a *api) do(ctx context.Context, method, path string, query url.Values, out any) error {
-	req, err := http.NewRequestWithContext(ctx, method, "http://syncthing"+path+"?"+query.Encode(), http.NoBody)
+// do sends in as JSON and reads the answer into out. Both can be nil.
+func (a *api) do(ctx context.Context, method, path string, query url.Values, in, out any) error {
+	var body bytes.Buffer
+	if in != nil {
+		if err := json.MarshalWrite(&body, in); err != nil {
+			return err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://syncthing"+path+"?"+query.Encode(), &body)
 	if err != nil {
 		return err
 	}
@@ -227,7 +234,8 @@ func (a *api) do(ctx context.Context, method, path string, query url.Values, out
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("syncthing answered %s", resp.Status)
+		text, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
+		return fmt.Errorf("syncthing answered %s: %s", resp.Status, bytes.TrimSpace(text))
 	}
 	if out == nil {
 		return nil

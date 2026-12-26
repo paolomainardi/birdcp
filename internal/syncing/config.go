@@ -21,25 +21,29 @@ type configXML struct {
 	Options optionsXML  `xml:"options"`
 }
 
+// Folders and devices are written to the file as XML, and sent as JSON to a
+// Syncthing that already runs.
+
 type folderXML struct {
-	ID         string        `xml:"id,attr"`
-	Label      string        `xml:"label,attr"`
-	Path       string        `xml:"path,attr"`
-	Type       string        `xml:"type,attr"`
-	Watch      bool          `xml:"fsWatcherEnabled,attr"`
-	WatchDelay int           `xml:"fsWatcherDelayS,attr"`
-	Rescan     int           `xml:"rescanIntervalS,attr"`
-	Devices    []idXML       `xml:"device"`
-	Versioning versioningXML `xml:"versioning"`
+	ID         string        `xml:"id,attr" json:"id"`
+	Label      string        `xml:"label,attr" json:"label"`
+	Path       string        `xml:"path,attr" json:"path"`
+	Type       string        `xml:"type,attr" json:"type"`
+	Watch      bool          `xml:"fsWatcherEnabled,attr" json:"fsWatcherEnabled"`
+	WatchDelay int           `xml:"fsWatcherDelayS,attr" json:"fsWatcherDelayS"`
+	Rescan     int           `xml:"rescanIntervalS,attr" json:"rescanIntervalS"`
+	Devices    []idXML       `xml:"device" json:"devices"`
+	Versioning versioningXML `xml:"versioning" json:"versioning"`
 }
 
 type idXML struct {
-	ID string `xml:"id,attr"`
+	ID string `xml:"id,attr" json:"deviceID"`
 }
 
 type versioningXML struct {
-	Type   string     `xml:"type,attr"`
-	Params []paramXML `xml:"param"`
+	Type   string            `xml:"type,attr" json:"type"`
+	Params []paramXML        `xml:"param" json:"-"`
+	ByKey  map[string]string `xml:"-" json:"params"`
 }
 
 type paramXML struct {
@@ -48,10 +52,10 @@ type paramXML struct {
 }
 
 type deviceXML struct {
-	ID      string `xml:"id,attr"`
-	Name    string `xml:"name,attr"`
-	Address string `xml:"address"`
-	Allowed string `xml:"allowedNetwork,omitempty"`
+	ID      string   `xml:"id,attr" json:"deviceID"`
+	Name    string   `xml:"name,attr" json:"name"`
+	Address []string `xml:"address" json:"addresses"`
+	Allowed []string `xml:"allowedNetwork" json:"allowedNetworks"`
 }
 
 type guiXML struct {
@@ -78,14 +82,14 @@ type optionsXML struct {
 // render writes the whole configuration of Syncthing. It leaves out every
 // device that is not in the user's list any more. It is nil when there is
 // nothing to sync.
-func (s *Store) render(st State, list []devices.Device, local netip.AddrPort, peerPort uint16) ([]byte, error) {
+func (s *Store) render(st State, list []devices.Device, local netip.AddrPort, peerPort uint16) *configXML {
 	byName := map[string]devices.Device{}
 	for _, d := range list {
 		byName[d.Name] = d
 	}
 	c := configXML{
 		Version: st.Identity.ConfigVersion,
-		Devices: []deviceXML{{ID: st.Identity.SyncthingID, Name: "this device", Address: "dynamic"}},
+		Devices: []deviceXML{{ID: st.Identity.SyncthingID, Name: "this device", Address: []string{"dynamic"}}},
 		GUI:     guiXML{Enabled: true, Address: s.socket(), Mode: "0600", APIKey: st.Identity.APIKey},
 		Options: optionsXML{Listen: "tcp://" + local.String(), UsageReports: -1, Reconnect: 5},
 	}
@@ -96,7 +100,11 @@ func (s *Store) render(st State, list []devices.Device, local netip.AddrPort, pe
 			Watch: true, WatchDelay: 1, Rescan: 3600,
 			Devices: []idXML{{st.Identity.SyncthingID}},
 			// The five last versions of a file, for up to 30 days.
-			Versioning: versioningXML{"simple", []paramXML{{"keep", "5"}, {"cleanoutDays", "30"}}},
+			Versioning: versioningXML{
+				Type:   "simple",
+				Params: []paramXML{{"keep", "5"}, {"cleanoutDays", "30"}},
+				ByKey:  map[string]string{"keep": "5", "cleanoutDays": "30"},
+			},
 		}
 		for _, p := range f.Peers {
 			d, mine := byName[p.Device]
@@ -108,8 +116,8 @@ func (s *Store) render(st State, list []devices.Device, local netip.AddrPort, pe
 				known[p.SyncthingID] = true
 				c.Devices = append(c.Devices, deviceXML{
 					ID: p.SyncthingID, Name: d.Name,
-					Address: "tcp://" + netip.AddrPortFrom(d.IP, peerPort).String(),
-					Allowed: netip.PrefixFrom(d.IP, d.IP.BitLen()).String(),
+					Address: []string{"tcp://" + netip.AddrPortFrom(d.IP, peerPort).String()},
+					Allowed: []string{netip.PrefixFrom(d.IP, d.IP.BitLen()).String()},
 				})
 			}
 		}
@@ -118,9 +126,9 @@ func (s *Store) render(st State, list []devices.Device, local netip.AddrPort, pe
 		}
 	}
 	if len(c.Folders) == 0 {
-		return nil, nil
+		return nil
 	}
-	return xml.MarshalIndent(c, "", "  ")
+	return &c
 }
 
 func (s *Store) socket() string { return filepath.Join(s.home(), "api.sock") }

@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"syscall"
@@ -159,7 +160,9 @@ const (
 	lookEvery = time.Second
 	// restartAfter keeps a Syncthing that fails from starting all the time.
 	restartAfter = 15 * time.Second
-	stopWithin   = 15 * time.Second
+	// stopWithin is short: a connected Syncthing takes 10 seconds to end, and
+	// it recovers from a sudden end.
+	stopWithin = 3 * time.Second
 )
 
 // Run follows the saved state until ctx is done. It listens on addr only.
@@ -194,11 +197,8 @@ func (e *Engine) Run(ctx context.Context, addr netip.Addr) {
 // runner is a running Engine.
 type runner struct {
 	*Engine
-	addr  netip.Addr
-	child *process
-	// next is the configuration of the last step. It is used when it did not
-	// change since, so several changes in a row restart Syncthing once.
-	next    []byte
+	addr    netip.Addr
+	child   *process
 	notYet  time.Time
 	missing map[string]bool
 }
@@ -216,25 +216,59 @@ func (r *runner) step(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	settled := bytes.Equal(want, r.next)
-	r.next = want
 	switch {
-	case r.child != nil && bytes.Equal(want, r.child.config):
+	case want == nil:
+		r.stop()
+		return nil
+	case r.child == nil:
+		if time.Now().Before(r.notYet) {
+			return nil
+		}
+		if r.child, err = r.start(ctx, want); err != nil {
+			r.notYet = time.Now().Add(restartAfter)
+			return err
+		}
+	case reflect.DeepEqual(want, r.child.config):
 		r.wake(ctx, st)
 		return nil
-	case !settled:
-		return nil
+	case !r.up(ctx):
+		return nil // it still starts, and gets the change after that
+	default:
+		if err := r.apply(ctx, want); err != nil {
+			r.Log.Warn("could not change the sync, starting it again", "reason", err)
+			r.stop()
+			return nil
+		}
+		r.child.config = want
 	}
-	r.stop()
-	if want == nil || time.Now().Before(r.notYet) {
-		return nil
+	r.Log.Info("syncing folders", "folders", len(want.Folders))
+	return nil
+}
+
+// up reports whether Syncthing answers. One that never does is stopped.
+func (r *runner) up(ctx context.Context) bool {
+	api := r.Store.api(r.child.config.GUI.APIKey)
+	defer api.http.CloseIdleConnections()
+	if api.do(ctx, http.MethodGet, "/rest/system/ping", nil, nil, nil) == nil {
+		return true
 	}
-	if r.child, err = r.start(ctx, want); err != nil {
-		r.notYet = time.Now().Add(restartAfter)
+	if time.Since(r.child.since) > time.Minute {
+		r.stop()
+	}
+	return false
+}
+
+// apply gives a running Syncthing new folders and devices. Transfers of the
+// other folders go on.
+func (r *runner) apply(ctx context.Context, want *configXML) error {
+	api := r.Store.api(want.GUI.APIKey)
+	defer api.http.CloseIdleConnections()
+	var config map[string]any
+	if err := api.get(ctx, "/rest/config", nil, &config); err != nil {
 		return err
 	}
-	r.Log.Info("syncing folders", "folders", bytes.Count(want, []byte("<folder ")))
-	return nil
+	config["folders"], config["devices"] = want.Folders, want.Devices
+	return api.do(ctx, http.MethodPut, "/rest/config", nil, config, nil)
 }
 
 func (r *runner) stop() {
@@ -254,7 +288,7 @@ func (r *runner) wake(ctx context.Context, st State) {
 			go func() {
 				api := r.Store.api(st.Identity.APIKey)
 				defer api.http.CloseIdleConnections()
-				_ = api.do(ctx, http.MethodPost, "/rest/db/scan", url.Values{"folder": {f.ID}}, nil)
+				_ = api.do(ctx, http.MethodPost, "/rest/db/scan", url.Values{"folder": {f.ID}}, nil, nil)
 			}()
 		}
 		r.missing[f.ID] = err != nil
@@ -262,7 +296,7 @@ func (r *runner) wake(ctx context.Context, st State) {
 }
 
 // want is the configuration Syncthing should have, or nil for no Syncthing.
-func (r *runner) want(st State) ([]byte, error) {
+func (r *runner) want(st State) (*configXML, error) {
 	if len(st.Folders) == 0 {
 		return nil, nil
 	}
@@ -270,15 +304,19 @@ func (r *runner) want(st State) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return r.Store.render(st, list, netip.AddrPortFrom(r.addr, r.Port), cmp.Or(r.peerPort, r.Port))
+	return r.Store.render(st, list, netip.AddrPortFrom(r.addr, r.Port), cmp.Or(r.peerPort, r.Port)), nil
 }
 
-func (e *Engine) start(ctx context.Context, config []byte) (*process, error) {
+func (e *Engine) start(ctx context.Context, config *configXML) (*process, error) {
 	path, err := Installed(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := devices.WriteFile(e.Store.config(), config); err != nil {
+	data, err := xml.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	if err := devices.WriteFile(e.Store.config(), data); err != nil {
 		return nil, err
 	}
 	cmd := command(context.WithoutCancel(ctx), path, "serve", "--home="+e.Store.home(),
@@ -287,7 +325,7 @@ func (e *Engine) start(ctx context.Context, config []byte) (*process, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	p := &process{cmd: cmd, config: config, done: make(chan struct{})}
+	p := &process{cmd: cmd, config: config, since: time.Now(), done: make(chan struct{})}
 	go func() {
 		p.err = cmd.Wait()
 		close(p.done)
@@ -297,7 +335,8 @@ func (e *Engine) start(ctx context.Context, config []byte) (*process, error) {
 
 type process struct {
 	cmd    *exec.Cmd
-	config []byte
+	config *configXML
+	since  time.Time
 	done   chan struct{}
 	// err is set when done is closed.
 	err error

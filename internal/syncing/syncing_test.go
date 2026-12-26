@@ -2,6 +2,7 @@ package syncing
 
 import (
 	"context"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -243,9 +244,10 @@ func TestRenderLeavesOutUnknownDevices(t *testing.T) {
 		},
 	}
 	local := netip.MustParseAddrPort("100.64.0.1:44145")
-	data, err := s.render(st, []devices.Device{{Name: "macbook", IP: netip.MustParseAddr("100.64.0.2")}}, local, 44145)
-	if err != nil || data == nil {
-		t.Fatal(data, err)
+	c := s.render(st, []devices.Device{{Name: "macbook", IP: netip.MustParseAddr("100.64.0.2")}}, local, 44145)
+	data, err := xml.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
 	}
 	text := string(data)
 	for _, want := range []string{"tcp://100.64.0.2:44145", "100.64.0.2/32", "tcp://100.64.0.1:44145", "<globalAnnounceEnabled>false", "<relaysEnabled>false"} {
@@ -256,7 +258,7 @@ func TestRenderLeavesOutUnknownDevices(t *testing.T) {
 	if strings.Contains(text, "OLD") || strings.Contains(text, "/h/two") {
 		t.Errorf("a device that is gone still syncs:\n%s", text)
 	}
-	if data, _ := s.render(st, nil, local, 44145); data != nil {
+	if s.render(st, nil, local, 44145) != nil {
 		t.Error("Syncthing runs with nothing to sync")
 	}
 }
@@ -368,6 +370,56 @@ func TestTwoDevices(t *testing.T) {
 	if kept, _ := filepath.Glob(filepath.Join(target, ".stversions", "back*")); len(kept) != 1 {
 		t.Fatalf("kept: %v", kept)
 	}
+	// One more folder reaches the running Syncthing, with the same settings.
+	more := folder(t, "a", "more")
+	write(filepath.Join(more, "m.txt"), "more")
+	second := Request{ID: "ba9876543210", Name: "more", Dir: "more", From: r.From}
+	if _, _, err := b.Ask(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Share(second.ID, more, Peer{"desktop", answer.SyncthingID}); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if _, err := b.Accept(second, filepath.Join(root, "b", "more"), false); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "second folder", reads(filepath.Join(root, "b", "more", "m.txt"), "more"))
+	t.Logf("second folder in %s", time.Since(start).Round(100*time.Millisecond))
+	var now struct {
+		Folders []struct {
+			ID         string `json:"id"`
+			Marker     string `json:"markerName"`
+			Watch      bool   `json:"fsWatcherEnabled"`
+			Conflicts  int    `json:"maxConflicts"`
+			Versioning struct {
+				Type   string            `json:"type"`
+				Params map[string]string `json:"params"`
+			} `json:"versioning"`
+		} `json:"folders"`
+		Options struct {
+			Global bool `json:"globalAnnounceEnabled"`
+			Relays bool `json:"relaysEnabled"`
+		} `json:"options"`
+	}
+	st, _ := b.Load()
+	if err := b.api(st.Identity.APIKey).get(ctx, "/rest/config", nil, &now); err != nil {
+		t.Fatal(err)
+	}
+	if len(now.Folders) != 2 || now.Options.Global || now.Options.Relays {
+		t.Fatalf("config: %+v", now)
+	}
+	for _, f := range now.Folders {
+		if f.Marker != marker || !f.Watch || f.Conflicts == 0 || f.Versioning.Type != "simple" || f.Versioning.Params["cleanoutDays"] != "30" {
+			t.Errorf("folder: %+v", f)
+		}
+	}
+	for s := range map[*Store]bool{a: true, b: true} {
+		if err := s.Stop(second.ID, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	// A folder that is not there, for example on a disk that is not mounted,
 	// must not look like deleted files.
 	if err := os.Rename(notes, notes+".away"); err != nil {
