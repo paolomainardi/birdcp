@@ -91,11 +91,12 @@ func candidates(args []string, list func() []devices.Device) []string {
 		if len(words) == 1 && !strings.HasPrefix(current, "-") {
 			return []string{
 				"list\tshow the folders in sync, and the requests", "accept\taccept a request", "decline\trefuse a request",
+				"conflicts\tlist the files that both devices changed", "resolve\tchoose what stays of a conflict",
 				"ignore\tleave files out of a folder", "restore\tbring back an old version of a file", "stop\tstop syncing a folder, and keep the files", completeFiles,
 			}
 		}
 		syncCommand = "sync"
-		if len(words) > 1 && slices.Contains([]string{"list", "accept", "decline", "ignore", "restore", "stop"}, words[1]) {
+		if len(words) > 1 && slices.Contains([]string{"list", "accept", "decline", "conflicts", "resolve", "ignore", "restore", "stop"}, words[1]) {
 			syncCommand, words = words[1], words[1:]
 		}
 		switch syncCommand {
@@ -107,6 +108,10 @@ func candidates(args []string, list func() []devices.Device) []string {
 			acceptFlags(fs)
 		case "decline":
 			fromFlag(fs)
+		case "conflicts":
+			conflictsFlags(fs)
+		case "resolve":
+			keepFlag(fs)
 		case "ignore":
 			ignoreFlags(fs)
 		case "restore":
@@ -159,6 +164,9 @@ func candidates(args []string, list func() []devices.Device) []string {
 				if name == "from" {
 					return deviceCandidates(list(), "")
 				}
+				if name == "keep" {
+					return keepChoices
+				}
 				return nil
 			}
 		}
@@ -182,7 +190,7 @@ func candidates(args []string, list func() []devices.Device) []string {
 			return nil
 		}
 		out := syncCandidates(syncCommand)
-		if syncCommand == "restore" {
+		if slices.Contains([]string{"resolve", "restore"}, syncCommand) {
 			out = append(out, completeFiles)
 		}
 		return out
@@ -260,6 +268,9 @@ func syncCandidates(command string) []string {
 			}
 		}
 		return out
+	}
+	if command == "resolve" {
+		return completeConflicts(st)
 	}
 	if command != "accept" && command != "decline" {
 		for _, f := range st.Folders {

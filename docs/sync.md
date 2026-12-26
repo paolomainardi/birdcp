@@ -8,6 +8,8 @@
 | `birdcp sync <folder> <device>:`           | Asks a device to sync a folder                                  |
 | `birdcp sync accept [name] [folder]`       | Accepts a request, in another folder if you give one            |
 | `birdcp sync decline <name>`               | Refuses a request                                               |
+| `birdcp sync conflicts [folder]`           | Lists the files that both devices changed                       |
+| `birdcp sync resolve <file>`               | Chooses [what stays of a conflict](#solve-a-conflict)           |
 | `birdcp sync ignore <folder> [pattern]...` | [Leaves files out](#leave-files-out), or shows what is left out |
 | `birdcp sync restore [file]`               | [Brings back an old version](#bring-back-an-old-version) of a file |
 | `birdcp sync stop <folder>`                | Stops the sync. The files stay on both devices                  |
@@ -16,10 +18,23 @@
 
 - **A deleted file** also goes away on the other device. That device keeps it for 30 days.
 - **A changed file** replaces the old one. The device that receives the change keeps the last five versions, for 30 days.
-- **A file changed on both devices** stays in both versions. One gets `sync-conflict` in its name.
+- **A file changed on both devices** stays in both versions. One gets `sync-conflict` in its name, and `birdcp sync list` [tells you](#solve-a-conflict).
 - **Files that are already there** when you accept are mixed with the new ones only after you say yes.
 
 Sync is not a backup: when you delete or change a file yourself, your own device keeps no copy.
+
+## Solve a conflict
+
+When both devices change a file before they can sync, one version stays in use and the other one is next to it.
+
+```sh
+birdcp sync conflicts                    # the files, with both versions
+birdcp sync resolve ~/notes/todo.txt     # choose the one in use, the other one, or both
+```
+
+- The choice goes to every device, so solve it on one of them.
+- The version you do not keep becomes an old version. birdcp shows the command that brings it back.
+- With both, the other version gets a plain name, such as `todo (1).txt`.
 
 ## Bring back an old version
 
@@ -93,6 +108,8 @@ birdcp sync list -json                       # folders, requests and problems
 birdcp sync -wait 10m ~/notes desktop:       # ends when the folder is in sync
 birdcp sync accept -from macbook notes       # accepts one request
 birdcp sync accept -all                      # accepts all of them
+birdcp sync conflicts -json                  # both versions of each file
+birdcp sync resolve -keep current ~/notes/todo.txt   # or other, or both
 birdcp sync restore -json ~/notes/todo.txt   # the versions of a file
 birdcp sync restore -version 20261226-101500 ~/notes/todo.txt
 birdcp sync restore -latest ~/notes/todo.txt # the version replaced last
@@ -100,6 +117,8 @@ birdcp sync ignore -json ~/notes             # what is left out
 ```
 
 `accept` refuses a folder that already has files. Add `-merge` to mix them.
+
+When a file has several other versions, pass the name of the one you mean to `resolve`. It solves only that one.
 
 `-version` takes a `version` from the JSON. It means the same one also when newer versions appear.
 
