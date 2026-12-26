@@ -64,6 +64,11 @@ func TestChangeIgnore(t *testing.T) {
 	if data, _ := os.ReadFile(path); string(data) != "# mine\n*.log\n" {
 		t.Fatalf("%q", data)
 	}
+	for _, b := range append(parseIgnore("a\x1b[2J").Problems(), FileProblem{Reason: parseIgnore("a\x1b[2J").Fix(dir)}) {
+		if b.Reason == "" || strings.Contains(b.Reason, "\x1b") {
+			t.Errorf("%q", b.Reason)
+		}
+	}
 	// A link could name any file of this device.
 	if err := os.Rename(path, path+".old"); err != nil {
 		t.Fatal(err)
@@ -122,6 +127,10 @@ func TestNoSyncWithoutRules(t *testing.T) {
 	folders := []Folder{{ID: "0123456789ab", Path: dir}}
 	if got := r.ignore(t.Context(), folders); len(got) != 0 {
 		t.Fatal("it syncs without the rules")
+	}
+	write(t, "node_modules\ndist\n", dir, IgnoreFile)
+	if got := r.ignore(t.Context(), folders); len(got) != 0 {
+		t.Fatal("it syncs without the rules after they changed")
 	}
 	row := Status{Folder: dir, State: InSync}
 	if row.addIgnores(t.Context(), true); row.State != Problem || row.Fix == "" {

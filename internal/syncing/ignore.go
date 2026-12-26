@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -52,11 +53,21 @@ type BadPattern struct {
 	Reason string
 }
 
+// printable is false for text that could control the terminal. It can come from
+// another device.
+func (b BadPattern) printable() bool {
+	return !strings.ContainsFunc(b.Text, func(c rune) bool { return !unicode.IsPrint(c) })
+}
+
 // Problems are the bad lines, for the user.
 func (i Ignore) Problems() []FileProblem {
 	var out []FileProblem
 	for _, b := range i.Bad {
-		out = append(out, FileProblem{File: IgnoreFile, Reason: fmt.Sprintf("line %d, %s: %s", b.Line, b.Text, b.Reason)})
+		where := fmt.Sprintf("line %d", b.Line)
+		if b.printable() {
+			where += ", " + b.Text
+		}
+		out = append(out, FileProblem{File: IgnoreFile, Reason: where + ": " + b.Reason})
 	}
 	return out
 }
@@ -65,6 +76,9 @@ func (i Ignore) Problems() []FileProblem {
 func (i Ignore) Fix(dir string) string {
 	if len(i.Bad) == 0 {
 		return ""
+	}
+	if !i.Bad[0].printable() {
+		return fmt.Sprintf("correct line %d of %s", i.Bad[0].Line, filepath.Join(dir, IgnoreFile))
 	}
 	return "run `birdcp sync ignore " + Quote(dir) + " -remove " + Quote(i.Bad[0].Text) + "`, or correct the line in " + IgnoreFile
 }
@@ -348,7 +362,7 @@ func (row *Status) addIgnores(ctx context.Context, running bool) {
 	if row.Fix == "" {
 		row.Fix = fix
 	}
-	if row.State == InSync {
+	if row.State == InSync || row.State == Starting {
 		row.State = Problem
 	}
 }
@@ -388,11 +402,11 @@ func (r *runner) ignore(ctx context.Context, folders []Folder) []Folder {
 	now := map[string]ignoring{}
 	var ready []Folder
 	for _, f := range folders {
-		was, known := r.ignoring[f.Path]
+		was, runs := r.ignoring[f.Path], r.runs(f)
 		seen := stamp(filepath.Join(f.Path, IgnoreFile)) + stamp(filepath.Join(f.Path, ownIgnores))
 		// An editor can remove a file and write it again. This is not a reason
 		// to drop the rules in between.
-		if seen != was.done && (!known || seen == was.seen) {
+		if seen != was.done && (!runs || seen == was.seen) {
 			if err := r.giveIgnores(ctx, f); err == nil {
 				was.done, was.err = seen, ""
 			} else if was.err != err.Error() {
@@ -400,7 +414,7 @@ func (r *runner) ignore(ctx context.Context, folders []Folder) []Folder {
 				r.Log.Warn("cannot leave files out of a folder", "reason", err)
 			}
 		}
-		if was.err == "" || r.runs(f) {
+		if was.err == "" || runs {
 			ready = append(ready, f)
 		}
 		was.seen = seen
@@ -454,6 +468,9 @@ func wantedIgnores(dir string) (old, want string, err error) {
 		return "", "", err
 	}
 	path := filepath.Join(dir, ownIgnores)
+	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
+		return "", "", fmt.Errorf("%s is not a file", path)
+	}
 	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", "", err
