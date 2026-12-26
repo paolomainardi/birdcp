@@ -63,6 +63,21 @@ jobs:
           "$RUNNER_TEMP/birdcp" service uninstall
           if running; then echo "still running" && exit 1; fi
           if "$RUNNER_TEMP/birdcp" service uninstall; then echo "removed twice" && exit 1; fi
+      - name: Send from the Finder quick action
+        run: |
+          # Stand-ins for the desktop: this one records what birdcp shows.
+          printf '#!/bin/sh\nprintf "%%s\\n" "$@" >> "%s"\n' "$RUNNER_TEMP/shown" > "$RUNNER_TEMP/osascript"
+          chmod +x "$RUNNER_TEMP/osascript"
+          export PATH="$RUNNER_TEMP:$PATH"
+          "$RUNNER_TEMP/birdcp" service install
+          action="$HOME/Library/Services/Send with birdcp.workflow"
+          plutil -lint "$action/Contents/Info.plist" "$action/Contents/document.wflow"
+          echo hello > "$RUNNER_TEMP/a file.txt"
+          automator -i "$RUNNER_TEMP/a file.txt" "$action"
+          cat "$RUNNER_TEMP/shown"
+          grep -F "no device list yet" "$RUNNER_TEMP/shown"
+          "$RUNNER_TEMP/birdcp" service uninstall
+          test ! -e "$action"
 
   lint:
     name: Lint

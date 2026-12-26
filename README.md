@@ -23,6 +23,7 @@ Type `birdcp photo.png desktop:` and the file lands in `~/Downloads/birdcp` on y
 - **Works like `scp`.** Copy files, or whole folders with `-r`.
 - **Short names.** `desk:` is enough for `desktop:` when only one device matches.
 - **Tab completion** for devices, files and options in bash, zsh and fish.
+- **Right-click to send.** Choose `Send with birdcp` in Finder or in your Linux file manager.
 - **Always listening.** A background service receives files and shows a notification.
 - **Clear output.** See which devices are ready, the speed and the time left. In a script, the output is plain text and the exit code tells whether everything arrived.
 
@@ -95,7 +96,7 @@ Do this once on **each** device:
 
 ```sh
 birdcp login             # signs in to NetBird and saves the list of your devices
-birdcp service install   # receives files in the background
+birdcp service install   # receives files in the background, and adds the right-click menu
 ```
 
 Homebrew sets up Tab completion for you. Otherwise, add the line for your shell to its startup file:
@@ -122,6 +123,21 @@ birdcp photo.png desk:             # a part of the name, when only one device ma
 birdcp photo.png 100.90.1.3:       # a NetBird address
 ```
 
+### From the file manager
+
+Select files or folders, right-click, choose `Send with birdcp` and pick a device. The list shows only the devices that can receive now. A notification tells you when the copy is done, or why it failed.
+
+`birdcp service install` adds the entry to the file managers it finds:
+
+| File manager     | Where the entry is                                                 |
+| ---------------- | ------------------------------------------------------------------ |
+| Finder           | Quick Actions, or Services                                         |
+| Files (Nautilus) | Scripts                                                            |
+| Dolphin, Nemo    | In the menu                                                        |
+| Thunar           | Send To. It asks twice when you select files and folders together. |
+
+On Linux, it needs `zenity` or `kdialog` to show the list of devices. If you install another file manager later, run `birdcp service install` again.
+
 ### Where files land
 
 - Everything goes to `~/Downloads/birdcp` on the other device. Only that device can change the place, so nothing goes after the `:`.
@@ -132,19 +148,19 @@ birdcp photo.png 100.90.1.3:       # a NetBird address
 
 Run it again. What happens depends on what you were copying:
 
-| You were copying       | The second time                                                      |
-| ---------------------- | -------------------------------------------------------------------- |
-| A file over about 1 MB | It continues from where it stopped, for up to 7 days                 |
-| A smaller file         | It starts again                                                      |
-| A folder               | It starts again in a new folder, and you can delete the partial one  |
+| You were copying       | The second time                                                     |
+| ---------------------- | ------------------------------------------------------------------- |
+| A file over about 1 MB | It continues from where it stopped, for up to 7 days                |
+| A smaller file         | It starts again                                                     |
+| A folder               | It starts again in a new folder, and you can delete the partial one |
 
 ### Other commands
 
-| Command                             | What it does                                 |
-| ----------------------------------- | -------------------------------------------- |
-| `birdcp devices`                    | Lists your devices and which are ready       |
-| `birdcp receive`                    | Receives files until you press Ctrl+C        |
-| `birdcp service install\|uninstall` | Starts or removes the background service      |
+| Command                             | What it does                                                       |
+| ----------------------------------- | ------------------------------------------------------------------ |
+| `birdcp devices`                    | Lists your devices and which are ready                             |
+| `birdcp receive`                    | Receives files until you press Ctrl+C                              |
+| `birdcp service install\|uninstall` | Starts or removes the background service, and the right-click menu |
 
 `receive` and `service install` take the same options:
 
@@ -152,7 +168,9 @@ Run it again. What happens depends on what you were copying:
 - `-max-size <bytes>` refuses larger files.
 - `-no-notify` turns off desktop notifications.
 - `-no-update-check` stops looking for new versions.
-- `-port <port>` changes the port. Pass the same `-port` when you copy to this device.
+- `-port <port>` changes the port. Pass the same `-port` when you copy to this device. The right-click menu finds only devices on the default port.
+
+`service install` also takes `-no-menu`, which leaves the file manager alone.
 
 ## Updates
 
