@@ -4,6 +4,10 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+### Added
+
+- `Send with birdcp` in the right-click menu of Finder, Files, Dolphin, Nemo and Thunar. `birdcp service install` adds it, and `-no-menu` leaves it out.
+
 ## [0.1.3] - 2026-12-26
 
 ### Added

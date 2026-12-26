@@ -91,6 +91,7 @@ func candidates(args []string, list func() []devices.Device) []string {
 		}
 		words = words[1:]
 		_, _ = receiveFlags(fs)
+		menuFlag(fs)
 	case "skill":
 		if len(words) == 1 {
 			return []string{"install\tinstall it for your agents"}

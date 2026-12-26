@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/paolomainardi/birdcp/internal/devices"
+	"github.com/paolomainardi/birdcp/internal/filemenu"
 	"github.com/paolomainardi/birdcp/internal/inbox"
 	"github.com/paolomainardi/birdcp/internal/login"
 	"github.com/paolomainardi/birdcp/internal/netbird"
@@ -116,6 +117,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// First: the words being completed can look like a whole copy command.
 	if args[0] == "__complete" {
 		return runComplete(args[1:], stdout)
+	}
+	if args[0] == filemenu.Command {
+		return runMenuSend(ctx, args[1:])
 	}
 	// A device at the end makes it a copy, even of a file called "devices".
 	if strings.HasSuffix(args[len(args)-1], ":") {
@@ -381,18 +385,28 @@ func runCopy(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return fmt.Errorf("%q matches %d devices: %s", device, len(names), strings.Join(names, ", "))
 	}
 	d := found[0]
-	local, err := st.LocalAddr()
+	client, err := newClient(snap, st, d, *port)
 	if err != nil {
 		return err
 	}
+	defer announceUpdate(ctx, stdout, stderr)
+	return sendAll(ctx, client, d.Name, paths, *recursive, ui.New(stdout), ui.New(stderr))
+}
+
+// newClient checks that d can receive from this device.
+func newClient(snap *devices.Snapshot, st *netbird.Status, d devices.Device, port uint16) (*send.Client, error) {
+	local, err := st.LocalAddr()
+	if err != nil {
+		return nil, err
+	}
 	if d.IP == local {
-		return fmt.Errorf("%s is this device", d.Name)
+		return nil, fmt.Errorf("%s is this device", d.Name)
 	}
 	if err := snap.Verify(st, d); err != nil {
-		return err
+		return nil, err
 	}
-	client := send.New(send.Route{
-		To:   netip.AddrPortFrom(d.IP, *port),
+	return send.New(send.Route{
+		To:   netip.AddrPortFrom(d.IP, port),
 		From: local,
 		Verify: func(ctx context.Context) error {
 			now, err := readStatus(ctx)
@@ -401,9 +415,7 @@ func runCopy(ctx context.Context, args []string, stdout, stderr io.Writer) error
 			}
 			return snap.Verify(now, d)
 		},
-	})
-	defer announceUpdate(ctx, stdout, stderr)
-	return sendAll(ctx, client, d.Name, paths, *recursive, ui.New(stdout), ui.New(stderr))
+	}), nil
 }
 
 // target reads the device from the last argument, written as "device:".
@@ -752,6 +764,7 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		if err != nil {
 			return err
 		}
+		noMenu := menuFlag(fs)
 		if err := parse(fs, args[1:], 0, 0); err != nil {
 			return err
 		}
@@ -778,6 +791,7 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		u.OK("Receiving in the background")
 		u.Line(u.Dim("  Files     "), dir)
 		u.Line(u.Dim("  Service   "), path)
+		setUpMenu(ctx, u, *noMenu)
 		if devicesPath, err := devices.DefaultPath(); err == nil {
 			if _, err := devices.Load(devicesPath); err != nil {
 				u.Warn("Files are refused until you sign in")
@@ -790,6 +804,9 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) er
 			return err
 		}
 		if err := service.Uninstall(ctx); err != nil {
+			return err
+		}
+		if err := filemenu.Uninstall(ctx); err != nil {
 			return err
 		}
 		ui.New(stdout).OK("Service removed. The files you received are still there.")
