@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -22,6 +23,14 @@ func TestParseSpeed(t *testing.T) {
 
 func TestPauseAndLimitCommands(t *testing.T) {
 	setup(t)
+	// Short: on macOS, the path of a socket has a limit of about 100 characters.
+	home, err := os.MkdirTemp("/tmp", "bcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
 	saveSync(t, func(st *syncing.State) {
 		for _, name := range []string{"notes", "work"} {
 			st.Folders = append(st.Folders, syncing.Folder{ID: name, Path: "/h/" + name, Peers: []syncing.Peer{{Device: "desktop", SyncthingID: testSyncthingID}}})
