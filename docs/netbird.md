@@ -28,7 +28,7 @@ A person's devices reach each other, and nobody else's. This is the safer choice
    | Protocol    | `TCP`         |
    | Ports       | `44144`, `44145` |
 
-`44144` is for copies and `44145` for [folders in sync](../README.md#keep-a-folder-in-sync). Leave out the second one if nobody syncs folders.
+`44144` is for copies and `44145` for [folders in sync](sync.md). Leave out the second one if nobody syncs folders.
 
 Repeat for each person.
 

@@ -26,18 +26,39 @@ JSON
 
 device /root/desktop desktop 127.0.0.2
 device /root/macbook macbook 127.0.0.1
-HOME=/root/desktop PATH=/root/desktop/bin:$PATH birdcp receive -no-notify 2> /tmp/receive.log &
+for name in desktop macbook; do
+  HOME=/root/$name PATH=/root/$name/bin:$PATH birdcp receive -no-notify -no-update-check 2> /tmp/$name.log &
+done
 
-cat > /root/env.sh <<'SH'
-export HOME=/root/macbook PATH=/root/macbook/bin:$PATH
+cat > /root/shell.sh <<'SH'
+export HOME=/root/$1 PATH=/root/$1/bin:$PATH
 PS1='\[\e[1;35m\]❯\[\e[0m\] '
 cd
 clear
 SH
+# One window for each device, and Ctrl+G to go from one to the other.
+cat > /root/.tmux.conf <<'TMUX'
+set -g status off
+set -g default-terminal tmux-256color
+set -ga terminal-overrides ",*:Tc"
+set -g pane-border-status top
+set -g pane-border-lines heavy
+set -g pane-border-format " #[bold]#{?#{==:#{pane_index},0},macbook,desktop} "
+set -g pane-border-style fg=colour240
+set -g pane-active-border-style fg=colour183
+bind -n C-g select-pane -t :.+
+TMUX
+cat > /root/demo.sh <<'SH'
+export LC_ALL=C.UTF-8
+tmux -u -f /root/.tmux.conf new-session -d -x "$(tput cols)" -y "$(tput lines)" "bash --rcfile <(echo '. /root/shell.sh macbook')"
+tmux split-window -v -l 45% "bash --rcfile <(echo '. /root/shell.sh desktop')"
+tmux select-pane -t 0
+exec tmux -u attach
+SH
 mkdir -p /root/macbook/photos
-for i in $(seq 40); do head -c 3500000 /dev/urandom > "/root/macbook/photos/$i.jpg"; done
-head -c 318000 /dev/urandom > /root/macbook/report.pdf
-echo hello > /root/macbook/notes.txt
+for i in $(seq 30); do head -c 3500000 /dev/urandom > "/root/macbook/photos/$i.jpg"; done
+mkdir -p /root/macbook/notes
+for i in $(seq 214); do head -c 9000 /dev/urandom > "/root/macbook/notes/$i.md"; done
 # About the speed of a good home connection, so the progress is visible.
 tc qdisc add dev lo root tbf rate 280mbit burst 512k latency 200ms
 sleep 2

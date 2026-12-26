@@ -1,0 +1,126 @@
+# Reference
+
+- [Commands](#commands)
+- [Options](#options)
+- [Where files land](#where-files-land)
+- [The right-click menu](#the-right-click-menu)
+- [Install without Homebrew](#install-without-homebrew)
+- [Updates](#updates)
+- [Agent skill](#agent-skill)
+- [Problems](#problems)
+
+## Commands
+
+| Command                              | What it does                                                      |
+| ------------------------------------ | ----------------------------------------------------------------- |
+| `birdcp <file>... <device>:`         | Sends files. Add `-r` for folders                                 |
+| `birdcp sync`                        | Shows the folders in sync. [All the sync commands](sync.md)       |
+| `birdcp devices`                     | Lists your devices and which are ready                            |
+| `birdcp login`                       | Signs in and saves the list of your devices                       |
+| `birdcp service install\|uninstall`  | Starts or removes the background service and the right-click menu |
+| `birdcp receive`                     | Receives files until you press Ctrl+C                             |
+| `birdcp completion bash\|fish\|zsh`  | Prints the completion script of a shell                           |
+| `birdcp skill [install]`             | Prints or installs the skill for AI agents                        |
+
+A device can be its full name, a part that matches only one device, or its NetBird address.
+
+In a script, the output is plain text. The exit code is `0` when everything arrived, `1` when something failed and `2` when the command was wrong.
+
+## Options
+
+`receive` and `service install` take the same options:
+
+| Option             | What it does                                                                       |
+| ------------------ | ---------------------------------------------------------------------------------- |
+| `-inbox <dir>`     | Changes where files land, for example `-inbox ~/Desktop`                           |
+| `-max-size <bytes>` | Refuses larger files                                                              |
+| `-no-notify`       | Turns off desktop notifications                                                    |
+| `-no-update-check` | Stops looking for new versions                                                     |
+| `-port <port>`     | Changes the port, `44144` by default. Pass the same `-port` when you copy to this device |
+| `-no-menu`         | Leaves the file manager alone. Only for `service install`                          |
+
+Each `birdcp service install` replaces the one before, so pass all the options you use. Sync and the right-click menu find only devices on the default port.
+
+## Where files land
+
+- Everything goes to `~/Downloads/birdcp` on the other device. Only that device can change the place, so nothing goes after the `:`.
+- If `photos` is already there, the new folder is called `photos (1)`.
+- Links inside a folder are skipped.
+
+When you repeat a copy that stopped halfway:
+
+| You were copying       | The second time                                                     |
+| ---------------------- | ------------------------------------------------------------------- |
+| A file over about 1 MB | It continues from where it stopped, for up to 7 days                |
+| A smaller file         | It starts again                                                     |
+| A folder               | It starts again in a new folder, and you can delete the partial one |
+
+## The right-click menu
+
+`birdcp service install` adds `Send with birdcp` to the file managers it finds:
+
+| File manager     | Where it is                                                        |
+| ---------------- | ------------------------------------------------------------------ |
+| Finder           | Quick Actions, or Services                                         |
+| Files (Nautilus) | Scripts                                                            |
+| Dolphin, Nemo    | In the menu                                                        |
+| Thunar           | Send To. It asks twice when you select files and folders together. |
+
+The list shows only the devices that can receive now. A notification tells you when the copy is done, or why it failed.
+
+On Linux, it needs `zenity` or `kdialog` to show the list. If you install another file manager later, run `birdcp service install` again.
+
+## Install without Homebrew
+
+Download the archive for your system from the [releases page](https://github.com/paolomainardi/birdcp/releases) and put `birdcp` in a directory of your `PATH`, such as `/usr/local/bin`. Or build it with [Go](https://go.dev/dl/) 1.27 or later:
+
+```sh
+go install github.com/paolomainardi/birdcp/cmd/birdcp@latest
+```
+
+Each release records which workflow built it. Check a file with the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify birdcp_*.tar.gz --repo paolomainardi/birdcp
+```
+
+Homebrew sets up Tab completion. Without it, add the line for your shell to its startup file:
+
+```sh
+eval "$(birdcp completion bash)"   # ~/.bashrc
+eval "$(birdcp completion zsh)"    # ~/.zshrc, after compinit
+birdcp completion fish | source    # ~/.config/fish/config.fish
+```
+
+## Updates
+
+birdcp tells you when a new version is out, with the command for the way you installed it. It never upgrades itself.
+
+After you upgrade, run `birdcp service install` again to restart the background service with the new version.
+
+- The background service asks GitHub once a day. GitHub sees your IP address and your birdcp version, and nothing about your files or devices.
+- You see a release one day after it is out, when Homebrew and Arch have it too.
+- The message appears only on a terminal, never in scripts.
+- To turn it off, run `birdcp service install -no-update-check`.
+
+## Agent skill
+
+`birdcp skill install` writes the [skill](../skills/birdcp/SKILL.md) to `~/.agents/skills`, which many agents read, and to `~/.claude/skills` when you use Claude Code. For another directory, add `-path <dir>`.
+
+Run it again after you update birdcp. It asks for `-f` before it replaces a different text.
+
+## Problems
+
+| You see                                                                        | What to do                                                                                      |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `none of your devices is "desktop"`                                            | Run `birdcp login` on this device                                                               |
+| `the other device does not know this one`                                      | Run `birdcp login` on the **other** device                                                      |
+| `birdcp is not running on the other device`                                    | Run `birdcp service install` there                                                              |
+| `the other device does not answer`                                             | Check that it is on, then the [NetBird policy](netbird.md#1-let-the-devices-reach-each-other)   |
+| `needs Syncthing to sync folders`                                              | Run the command in the message, on the device it names                                          |
+| `the netbird command is not installed or not in PATH`                          | Install NetBird, or use a terminal where `netbird version` works                                |
+| `this NetBird server does not offer device sign-in`, or `sign-in discovery` errors | Your server uses its own identity provider. [Pass it to `birdcp login`](netbird.md#your-own-identity-provider) |
+
+The log of the background service is in `journalctl --user -u birdcp` on Linux and `~/Library/Logs/birdcp.log` on macOS.
+
+On Linux, user services stop when you log out. To keep receiving, run `loginctl enable-linger`.
