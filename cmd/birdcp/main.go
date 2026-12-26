@@ -902,11 +902,12 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		}
 		u := ui.New(stdout)
 		setUpMenu(ctx, u, true)
-		if err := service.Uninstall(ctx); err != nil {
+		// Before the service: when this fails, uninstall can run again.
+		if err := notify.UninstallApp(); err != nil {
 			return err
 		}
-		if err := notify.UninstallApp(); err != nil {
-			u.Warn("The notification app was not removed: " + err.Error())
+		if err := service.Uninstall(ctx); err != nil {
+			return err
 		}
 		u.OK("Service removed. The files you received are still there.")
 		return nil

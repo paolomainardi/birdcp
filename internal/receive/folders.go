@@ -18,13 +18,13 @@ type Arrival struct {
 }
 
 // quietAfter ends a folder when its sender does not say that it is complete:
-// it was interrupted, or it has an older birdcp.
-const quietAfter = 2 * time.Minute
+// it was interrupted, or it has an older birdcp. It is long because a sender is
+// quiet while it reads a large file, before it sends it.
+const quietAfter = 10 * time.Minute
 
 // folders follows the folders that are arriving, to announce each one once.
 type folders struct {
 	announce func(Arrival)
-	quiet    time.Duration
 
 	mu   sync.Mutex
 	open map[string]*openFolder
@@ -33,11 +33,16 @@ type folders struct {
 type openFolder struct {
 	Arrival
 	active int
-	timer  *time.Timer
+	// exists is false while everything was refused.
+	exists bool
+	// complete means that the sender has nothing more to send.
+	complete bool
+	last     time.Time
+	timer    *time.Timer
 }
 
 func newFolders(announce func(Arrival)) *folders {
-	return &folders{announce: announce, quiet: quietAfter, open: map[string]*openFolder{}}
+	return &folders{announce: announce, open: map[string]*openFolder{}}
 }
 
 // top is the folder of the inbox that holds a path, if it is in one.
@@ -47,40 +52,56 @@ func top(path string) (string, bool) {
 }
 
 // start notes that something of a folder is arriving. The returned function
-// ends it, and stored says whether it was a file that arrived.
-func (f *folders) start(from devices.Device, name string) (end func(stored bool)) {
+// ends it, with the number of files that it stored and whether it worked.
+func (f *folders) start(from devices.Device, name string) (end func(files int, ok bool)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	o := f.open[name]
 	if o == nil {
 		o = &openFolder{From: from, Name: name, Folder: true}
-		o.timer = time.AfterFunc(f.quiet, func() { f.finish(from, name, true) })
+		o.timer = time.AfterFunc(quietAfter, func() { f.quiet(name, o) })
 		f.open[name] = o
 	}
 	o.active++
-	return func(stored bool) {
+	return func(files int, ok bool) {
 		f.mu.Lock()
-		defer f.mu.Unlock()
 		o.active--
-		if stored {
-			o.Files++
-		}
-		o.timer.Reset(f.quiet)
+		o.Files += files
+		o.exists = o.exists || ok
+		o.last = time.Now()
+		o.timer.Reset(quietAfter)
+		done := o.active == 0 && (o.complete || !o.exists)
+		f.closeAndUnlock(name, o, done)
 	}
 }
 
-// finish announces a folder. A quiet one is left open while a file arrives.
-func (f *folders) finish(from devices.Device, name string, quiet bool) {
+// finish notes that the sender has nothing more for a folder.
+func (f *folders) finish(from devices.Device, name string) {
 	f.mu.Lock()
 	o := f.open[name]
-	if o == nil || o.From.Name != from.Name || quiet && o.active > 0 {
+	if o == nil || o.From.Name != from.Name {
 		f.mu.Unlock()
 		return
 	}
-	o.timer.Stop()
-	delete(f.open, name)
+	o.complete = true
+	f.closeAndUnlock(name, o, o.active == 0)
+}
+
+func (f *folders) quiet(name string, o *openFolder) {
+	f.mu.Lock()
+	// Something can have arrived between the timer and this.
+	f.closeAndUnlock(name, o, f.open[name] == o && o.active == 0 && time.Since(o.last) >= quietAfter)
+}
+
+// closeAndUnlock forgets a folder that is done, and announces it if it exists.
+func (f *folders) closeAndUnlock(name string, o *openFolder, done bool) {
+	if done {
+		o.timer.Stop()
+		delete(f.open, name)
+	}
+	arrival, announce := o.Arrival, done && o.exists && f.announce != nil
 	f.mu.Unlock()
-	if f.announce != nil {
-		f.announce(o.Arrival)
+	if announce {
+		f.announce(arrival)
 	}
 }

@@ -73,7 +73,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /v1/complete/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if from, ok := s.authorize(w, r); ok {
-			arriving.finish(from, r.PathValue("name"), false)
+			arriving.finish(from, r.PathValue("name"))
 			writeReply(w, http.StatusOK, Reply{})
 		}
 	})
@@ -193,7 +193,7 @@ func (s *Server) mkdir(w http.ResponseWriter, r *http.Request, from devices.Devi
 		return
 	}
 	name, _ := top(saved)
-	arriving.start(from, name)(false)
+	arriving.start(from, name)(0, true)
 	s.reply(w, saved)
 }
 
@@ -212,10 +212,10 @@ func writeJSON(w http.ResponseWriter, status int, reply any) {
 func (s *Server) store(w http.ResponseWriter, r *http.Request, from devices.Device, arriving *folders) {
 	name := r.PathValue("path")
 	folder, inFolder := top(name)
-	stored := false
+	stored := 0
 	if inFolder {
 		end := arriving.start(from, folder)
-		defer func() { end(stored) }()
+		defer func() { end(stored, stored > 0) }()
 	}
 	if r.ContentLength < 0 {
 		http.Error(w, "the file size is missing", http.StatusLengthRequired)
@@ -255,7 +255,7 @@ func (s *Server) store(w http.ResponseWriter, r *http.Request, from devices.Devi
 		return
 	}
 	s.Log.Info("received a file", "from", from.Name, "file", saved, "bytes", size)
-	stored = true
+	stored = 1
 	// The files of a folder are announced together, when it is complete.
 	if s.Received != nil && !inFolder {
 		s.Received(Arrival{From: from, Name: saved})

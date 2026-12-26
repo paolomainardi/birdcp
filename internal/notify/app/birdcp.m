@@ -65,9 +65,12 @@ static void quitAfter(double seconds) {
 }
 @end
 
+// The system keeps only weak references to it.
+static Delegate *delegate;
+
 int main(void) {
   @autoreleasepool {
-    Delegate *delegate = [Delegate new];
+    delegate = [Delegate new];
     NSApplication.sharedApplication.delegate = delegate;
     UNUserNotificationCenter.currentNotificationCenter.delegate = delegate;
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
