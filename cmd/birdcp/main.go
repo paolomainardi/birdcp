@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ import (
 	"github.com/paolomainardi/birdcp/internal/bind"
 	"github.com/paolomainardi/birdcp/internal/devices"
 	"github.com/paolomainardi/birdcp/internal/filemenu"
+	"github.com/paolomainardi/birdcp/internal/history"
 	"github.com/paolomainardi/birdcp/internal/inbox"
 	"github.com/paolomainardi/birdcp/internal/login"
 	"github.com/paolomainardi/birdcp/internal/netbird"
@@ -45,6 +47,7 @@ var commandList = []commandHelp{
 	{"status", "", "say whether this device is signed in and ready"},
 	{"devices", "", "list your devices and which are ready"},
 	{"login", "", "sign in and save the list of your devices"},
+	{"history", "[<device>:]", "show what this device received"},
 	{"sync", "<folder> <device>:", "keep a folder the same on another device"},
 	{"receive", "", "receive files until stopped"},
 	{"service", "install|uninstall", "receive files in the background"},
@@ -64,6 +67,7 @@ func printHelp(w io.Writer) {
 	u.Line("  birdcp *.pdf notes.txt desk:      many files, and a part of the device name")
 	u.Line("  birdcp -r photos 100.90.1.3:      a folder, and a NetBird address")
 	u.Line("  birdcp photo.png desktop: laptop: several devices, or all: for every one")
+	u.Line("  ls | birdcp - desktop:list.txt    the output of a command")
 	u.Line()
 	u.Line(u.Bold("Commands"))
 	for _, c := range commandList {
@@ -149,9 +153,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if args[0] == "sync" {
 		return runSync(ctx, args[1:], os.Stdin, stdout, stderr)
 	}
+	// A device at the end of it is a filter.
+	if args[0] == "history" {
+		return runHistory(args[1:], stdout, stderr)
+	}
 	// A device at the end makes it a copy, even of a file called "devices".
 	if strings.HasSuffix(args[len(args)-1], ":") {
-		return runCopy(ctx, args, stdout, stderr)
+		return runCopy(ctx, args, os.Stdin, stdout, stderr)
 	}
 	all := args
 	name, args := args[0], args[1:]
@@ -178,7 +186,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		printHelp(stdout)
 		return nil
 	}
-	return runCopy(ctx, all, stdout, stderr)
+	return runCopy(ctx, all, os.Stdin, stdout, stderr)
 }
 
 func buildVersion() string {
@@ -366,7 +374,7 @@ func probe(ctx context.Context, local netip.Addr, addr netip.AddrPort) error {
 	return conn.Close()
 }
 
-func runCopy(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+func runCopy(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.Writer) error {
 	fs := newFlags("[options] <file>... <device>:...", stderr)
 	port := portFlag(fs)
 	recursive := recursiveFlag(fs)
@@ -378,7 +386,18 @@ func runCopy(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		fs.Usage()
 		return errUsage
 	}
-	paths, names, err := splitTargets(args)
+	files, names := parcel{recursive: *recursive}, []string(nil)
+	piped := slices.Contains(args, pipedInput)
+	if piped {
+		var name string
+		names, name, err = splitPiped(args)
+		files.paths = []string{name}
+		if err == nil && ui.IsTerminal(stdin) {
+			err = fmt.Errorf("there is no output to read: run `<command> | birdcp %s`", strings.Join(args, " "))
+		}
+	} else {
+		files.paths, names, err = splitTargets(args)
+	}
 	if err != nil {
 		printError(ui.New(stderr), err)
 		return errUsage
@@ -387,9 +406,11 @@ func runCopy(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err != nil {
 		return err
 	}
-	if err := checkPaths(snap, paths); err != nil {
-		printError(ui.New(stderr), err)
-		return errUsage
+	if !piped {
+		if err := checkPaths(snap, files.paths); err != nil {
+			printError(ui.New(stderr), err)
+			return errUsage
+		}
 	}
 	to, skipped, err := findTargets(ctx, snap, st, names, *port)
 	for _, s := range skipped {
@@ -398,8 +419,14 @@ func runCopy(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err != nil {
 		return err
 	}
+	if piped {
+		if files.piped, err = readPiped(ctx, stdin, files.paths[0], ui.New(stderr)); err != nil {
+			return err
+		}
+		defer files.piped.Close()
+	}
 	defer announceUpdate(ctx, stdout, stderr)
-	return sendToEach(ctx, to, paths, *recursive, stdout, stderr)
+	return sendToEach(ctx, to, files, stdout, stderr)
 }
 
 // findDevice returns the only device a name can mean.
@@ -445,15 +472,41 @@ func newClient(snap *devices.Snapshot, st *netbird.Status, d devices.Device, por
 
 const maxNameWidth = 40
 
-func sendAll(ctx context.Context, to target, paths []string, recursive bool, out, errOut *ui.UI) error {
+// parcel is what one command sends.
+type parcel struct {
+	paths     []string
+	recursive bool
+	// piped is the content of the only path, which is then just a name.
+	piped *os.File
+}
+
+func (p parcel) shown(path string) string {
+	if p.piped != nil {
+		return path
+	}
+	return shownName(path)
+}
+
+func (p parcel) send(ctx context.Context, client *send.Client, path string, progress send.Progress, problem send.Problem) (sent send.Sent, extra string, err error) {
+	if p.piped != nil {
+		sent, err = client.Content(ctx, p.piped, path, progress)
+		if errors.Is(err, send.ErrLost) { // there is no file to copy again
+			err = errors.New("the connection was lost: run the command again")
+		}
+		return sent, "", err
+	}
+	return sendOne(ctx, client, path, p.recursive, progress, problem)
+}
+
+func sendAll(ctx context.Context, to target, files parcel, out, errOut *ui.UI) error {
 	width := 0
-	for _, path := range paths {
-		width = min(max(width, utf8.RuneCountInString(shownName(path))), maxNameWidth)
+	for _, path := range files.paths {
+		width = min(max(width, utf8.RuneCountInString(files.shown(path))), maxNameWidth)
 	}
 	out.Line(out.Dim("To "), out.Bold(to.name))
 	failed, unreachable, dir := false, false, ""
-	for _, path := range paths {
-		name := ui.Pad(ui.Clean(shownName(path)), width)
+	for _, path := range files.paths {
+		name := ui.Pad(ui.Clean(files.shown(path)), width)
 		if unreachable {
 			errOut.Fail(name + "  not sent")
 			continue
@@ -462,7 +515,7 @@ func sendAll(ctx context.Context, to target, paths []string, recursive bool, out
 		start := time.Now()
 		partial := false
 		fileCtx, giveUp := context.WithCancel(ctx)
-		sent, extra, err := sendOne(fileCtx, to.client, path, recursive, bar.Update, func(file string, err error) {
+		sent, extra, err := files.send(fileCtx, to.client, path, bar.Update, func(file string, err error) {
 			bar.Clear()
 			failed, partial = true, true
 			if to.giveUp && send.Unreachable(err) {
@@ -477,6 +530,9 @@ func sendAll(ctx context.Context, to target, paths []string, recursive bool, out
 		}
 		giveUp()
 		if ctx.Err() != nil {
+			if files.piped != nil {
+				return errors.New("stopped before the whole file was sent: run the command again")
+			}
 			return errors.New("stopped: copy the unfinished file again to continue it")
 		}
 		if err != nil {
@@ -494,7 +550,7 @@ func sendAll(ctx context.Context, to target, paths []string, recursive bool, out
 		if took := time.Since(start); took > time.Second {
 			detail += "  in " + took.Round(time.Second).String()
 		}
-		if sent.Name != strings.TrimSuffix(shownName(path), "/") {
+		if sent.Name != strings.TrimSuffix(files.shown(path), "/") {
 			detail += "  saved as " + ui.Clean(sent.Name)
 		}
 		if partial {
@@ -610,8 +666,16 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	defer in.Close()
 	srv := &receive.Server{Inbox: in, Dir: shortDir(*opts.inbox), Log: log, MaxSize: *opts.maxSize, Authorize: authorize}
-	if !*opts.noNotify {
-		srv.Received = func(a receive.Arrival) {
+	received, err := history.Default()
+	if err != nil {
+		return err
+	}
+	srv.Received = func(a receive.Arrival) {
+		// What arrived is safe, so a problem here is only for the log.
+		if err := received.Add(entry(a, *opts.inbox)); err != nil {
+			log.Warn("could not write the history", "error", err)
+		}
+		if !*opts.noNotify {
 			go notify.Send(context.WithoutCancel(ctx), arrivalNote(a, *opts.inbox))
 		}
 	}
@@ -634,14 +698,19 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 }
 
 func arrivalNote(a receive.Arrival, dir string) notify.Note {
-	n := notify.Note{Title: "File from " + a.From.Name, Message: a.Name}
+	n := notify.Note{Title: "File from " + a.From.Name, Message: a.Name, Path: arrivalPath(a, dir)}
 	if a.Folder {
 		n.Title, n.Message = "Folder from "+a.From.Name, a.Name+", "+count(a.Files, "file")
 	}
-	if dir, err := absPath(dir); err == nil {
-		n.Path = filepath.Join(dir, a.Name)
-	}
 	return n
+}
+
+func arrivalPath(a receive.Arrival, dir string) string {
+	if abs, err := absPath(dir); err == nil {
+		dir = abs
+	}
+	// Join would clean the path, and "link/../x" can be another directory.
+	return strings.TrimRight(dir, "/") + "/" + a.Name
 }
 
 // shortDir writes the home directory as "~".

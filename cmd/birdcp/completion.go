@@ -76,6 +76,8 @@ func candidates(args []string, list func() []devices.Device) []string {
 		portFlag(fs)
 	case "status":
 		fs.Bool("json", false, "print the state as JSON, for scripts and agents")
+	case "history":
+		historyFlags(fs)
 	case "receive":
 		_, _ = receiveFlags(fs)
 	case "login":
@@ -138,7 +140,7 @@ func candidates(args []string, list func() []devices.Device) []string {
 	positional := 0
 	for i := 0; i < len(words); i++ {
 		name, isFlag := strings.CutPrefix(words[i], "-")
-		if !isFlag {
+		if !isFlag || name == "" { // "-" alone is the output of a command
 			positional++
 			continue
 		}
@@ -157,6 +159,11 @@ func candidates(args []string, list func() []devices.Device) []string {
 	switch {
 	case strings.HasPrefix(current, "-"):
 		return flagCandidates(fs)
+	case command == "history":
+		if positional > 0 {
+			return nil
+		}
+		return deviceCandidates(list(), ":")
 	case syncCommand == "list":
 		return nil
 	case syncCommand == "accept" && positional == 1:
@@ -191,6 +198,14 @@ func targetCandidates(words []string, list []devices.Device) []string {
 		}
 		used = append(used, word)
 	}
+	piped := slices.Contains(words, pipedInput)
+	if piped {
+		for i, word := range used { // each one can be "device:name"
+			if device, _, ok := strings.Cut(word, ":"); ok {
+				used[i] = device + ":"
+			}
+		}
+	}
 	out := deviceCandidates(list, ":")
 	if !namedAll(list) {
 		out = append(out, allDevices+":\tevery other device that is ready")
@@ -199,7 +214,7 @@ func targetCandidates(words []string, list []devices.Device) []string {
 		name, _, _ := strings.Cut(c, "\t")
 		return slices.Contains(used, name)
 	})
-	if slices.ContainsFunc(used, isTarget) {
+	if piped || slices.ContainsFunc(used, isTarget) {
 		return out
 	}
 	return append(out, completeFiles)

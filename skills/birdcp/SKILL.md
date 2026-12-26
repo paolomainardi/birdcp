@@ -12,6 +12,7 @@ birdcp <file>... <device>:       # files
 birdcp -r <folder> <device>:     # folders
 birdcp <file>... <device>: <device>:   # several devices
 birdcp <file>... all:            # every other device that is ready
+<command> | birdcp - <device>:<name>   # the output of a command, as a file
 ```
 
 The `:` marks the device and is required.
@@ -25,6 +26,8 @@ The `:` marks the device and is required.
 
 With several devices, a wrong name sends nothing, and a device that fails does not stop the others. The last lines name the devices that miss something: send again only to those. Use `all:` only when the user wants the file on every device, and tell them which ones a `Skipped` line names. Skipped devices do not change the exit code.
 
+With a pipe, birdcp cannot see that the command before it failed, and sends what it got. When a partial file would mislead the user, write a new file first and send it only if the command succeeded: `pg_dump db > new.sql && birdcp new.sql desktop:`.
+
 A device can be a full name, a part of a name that matches only one device, or a NetBird IP.
 
 Exit code `0` means everything arrived. `1` means something failed: files marked `✓` did arrive, so send only the ones marked `✗` again. After a broken connection a file marked `✗` can still have arrived; sending it again is safe, because a second copy never overwrites and becomes `report (1).pdf`. `2` means the command was wrong and nothing was sent.
@@ -32,6 +35,10 @@ Exit code `0` means everything arrived. `1` means something failed: files marked
 If a file of 1 MiB or more stops halfway, send that file again: it continues where it stopped.
 
 A folder marked `!` and `incomplete` misses the files listed above it. Send the whole folder again: it arrives complete under a new name, such as `photos (1)`, and the incomplete one stays until the user removes it. Sending only the missing files puts them at the top of the inbox, outside the folder.
+
+## See what arrived
+
+`birdcp history -json` lists what this device received, the newest first: `time`, `device`, `name`, `kind`, `files`, `size` and `path`. `exists` is false when the user moved or deleted it. It shows 20 entries; `-n 0` shows all, and `birdcp history -json macbook:` only those from one device. Use it to find "the file I just sent from my laptop" instead of guessing in the inbox.
 
 ## Keep a folder in sync
 
