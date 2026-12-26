@@ -272,5 +272,6 @@ func (a *api) do(ctx context.Context, method, path string, query url.Values, in,
 	if out == nil {
 		return nil
 	}
-	return json.UnmarshalRead(io.LimitReader(resp.Body, 16<<20), out)
+	// A folder with very many old versions has a long answer.
+	return json.UnmarshalRead(io.LimitReader(resp.Body, 256<<20), out)
 }
