@@ -6,6 +6,9 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ### Added
 
+- `birdcp sync ignore <folder> <pattern>...` leaves files such as `node_modules` out of a synced folder, on every device.
+- `birdcp clip <device>:` puts the text or image on this clipboard on the clipboard of another device. `-no-clipboard` on `birdcp service install` refuses it.
+- `birdcp history` shows what this device received, when and from which device.
 - `birdcp report.pdf desktop: laptop:` sends to several devices, and `all:` to every other device that is ready.
 - `pg_dump db | birdcp - desktop:db.sql` sends the output of a command.
 - `birdcp sync list` counts the files that both devices changed. `birdcp sync conflicts` lists them, and `birdcp sync resolve` keeps the version in use, the other one or both.
@@ -14,7 +17,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 ### Changed
 
 - A file whose name ends in `:` needs `./` in front when it comes just before the device.
-- A file called `-` needs `./` in front.
+- A file called `-`, `clip` or `history` needs `./` in front.
 
 ## [0.5.0] - 2026-12-26
 

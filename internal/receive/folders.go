@@ -8,13 +8,17 @@ import (
 	"github.com/paolomainardi/birdcp/internal/devices"
 )
 
-// Arrival is a file, or a folder with everything in it.
+// Arrival is a file, a folder with everything in it, or a clipboard.
 type Arrival struct {
 	From devices.Device
 	Name string
 	// Files is the number of files of a folder that arrived.
 	Files  int
 	Folder bool
+	Size   int64
+	// Clipboard is "text" or "image" for a clipboard. Name is then empty,
+	// unless it was saved as a file.
+	Clipboard string
 }
 
 // quietAfter ends a folder when its sender does not say that it is complete:
@@ -52,8 +56,8 @@ func top(path string) (string, bool) {
 }
 
 // start notes that something of a folder is arriving. The returned function
-// ends it, with the number of files that it stored and whether it worked.
-func (f *folders) start(from devices.Device, name string) (end func(files int, ok bool)) {
+// ends it, with the files and the bytes that it stored and whether it worked.
+func (f *folders) start(from devices.Device, name string) (end func(files int, size int64, ok bool)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	o := f.open[name]
@@ -63,10 +67,11 @@ func (f *folders) start(from devices.Device, name string) (end func(files int, o
 		f.open[name] = o
 	}
 	o.active++
-	return func(files int, ok bool) {
+	return func(files int, size int64, ok bool) {
 		f.mu.Lock()
 		o.active--
 		o.Files += files
+		o.Size += size
 		o.exists = o.exists || ok
 		o.last = time.Now()
 		o.timer.Reset(quietAfter)

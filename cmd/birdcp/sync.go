@@ -31,6 +31,7 @@ const syncSynopsis = `sync [list] [-json]                        what is in sync
        birdcp sync decline <name>                        refuse a request
        birdcp sync conflicts [-json] [folder]            files that both devices changed
        birdcp sync resolve [-keep <which>] <file>        choose what stays of a conflict
+       birdcp sync ignore <folder> [pattern]...          leave files out, or show what is left out
        birdcp sync restore [options] [file]              bring back an old version of a file
        birdcp sync stop <folder>                         stop, and keep the files`
 
@@ -75,6 +76,8 @@ func runSync(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 			return runSyncAccept(ctx, store, args[1:], stdin, stdout, stderr)
 		case "decline":
 			return runSyncDecline(store, args[1:], stdout, stderr)
+		case "ignore":
+			return runSyncIgnore(store, args[1:], stdout, stderr)
 		case "stop":
 			return runSyncStop(ctx, store, args[1:], stdout, stderr)
 		case "conflicts":
