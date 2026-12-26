@@ -359,8 +359,9 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Fatalf("timeout: %s", what)
 }
 
-// TestTwoDevices syncs with two real Syncthings.
-func TestTwoDevices(t *testing.T) {
+// twoDevices runs two engines with real Syncthings.
+func twoDevices(t *testing.T) (ctx context.Context, a, b *Store) {
+	t.Helper()
 	if _, err := exec.LookPath("syncthing"); err != nil {
 		if os.Getenv("BIRDCP_TEST_SYNC") != "" {
 			t.Fatal(err)
@@ -374,7 +375,7 @@ func TestTwoDevices(t *testing.T) {
 	}
 	t.Cleanup(func() { os.RemoveAll(root) })
 	t.Setenv("HOME", root)
-	a, b := &Store{filepath.Join(root, "a", "conf")}, &Store{filepath.Join(root, "b", "conf")}
+	a, b = &Store{filepath.Join(root, "a", "conf")}, &Store{filepath.Join(root, "b", "conf")}
 	portA, portB := freePort(t), freePort(t)
 	lo := netip.MustParseAddr("127.0.0.1")
 	list := func() ([]devices.Device, error) {
@@ -388,8 +389,15 @@ func TestTwoDevices(t *testing.T) {
 	} {
 		go func() { e.Run(ctx, lo); done <- struct{}{} }()
 	}
-	defer func() { cancel(); <-done; <-done }()
+	t.Cleanup(func() { cancel(); <-done; <-done })
 	waitFor(t, "engine", func() bool { return a.CheckService() == nil && b.CheckService() == nil })
+	return ctx, a, b
+}
+
+// TestTwoDevices syncs with two real Syncthings.
+func TestTwoDevices(t *testing.T) {
+	ctx, a, b := twoDevices(t)
+	root := os.Getenv("HOME")
 
 	notes := folder(t, "a", "notes")
 	write := func(path, text string) {
@@ -446,6 +454,16 @@ func TestTwoDevices(t *testing.T) {
 	if kept, _ := filepath.Glob(filepath.Join(target, ".stversions", "back*")); len(kept) != 1 {
 		t.Fatalf("kept: %v", kept)
 	}
+	// What Syncthing kept comes back, and reaches the other device.
+	stB, _ := b.Load()
+	back := versionsOf(t, b, stB.Folders[0], "back.txt")
+	if len(back.Versions) != 1 {
+		t.Fatalf("versions: %+v", back)
+	}
+	if _, err := b.Restore(ctx, back, back.Versions[0]); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "restored file", reads(filepath.Join(notes, "back.txt"), "two"))
 	// One more folder reaches the running Syncthing, with the same settings.
 	more := folder(t, "a", "more")
 	write(filepath.Join(more, "m.txt"), "more")
@@ -529,5 +547,57 @@ func TestTwoDevices(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(target, "a's $x.txt")); err != nil {
 		t.Fatalf("stopping removed the files: %v", err)
+	}
+	// A copy that is deleted after the stop, and synced again, is not a deletion.
+	if err := os.Remove(filepath.Join(target, "a's $x.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := b.Ask(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Accept(r, target, true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "synced again", func() bool { return status(a, b, "macbook").State == InSync })
+	for _, dir := range []string{notes, target} {
+		if !reads(filepath.Join(dir, "a's $x.txt"), "one")() {
+			t.Fatalf("syncing again deleted a file in %s", dir)
+		}
+	}
+}
+
+func TestForgetFiles(t *testing.T) {
+	s := newStore(t)
+	dir := folder(t, "notes")
+	index := filepath.Join(s.home(), "index-v2")
+	if err := os.MkdirAll(index, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The patterns cannot be given to Syncthing, so the folder waits.
+	if err := os.WriteFile(filepath.Join(dir, IgnoreFile), []byte("*.log\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, ownIgnores), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	set := func(folders ...Folder) {
+		if err := s.Update(func(st *State) error { st.Folders = folders; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := &runner{Engine: &Engine{Store: s, Log: slog.New(slog.DiscardHandler), Devices: func() ([]devices.Device, error) { return nil, nil }}, missing: map[string]bool{}}
+	set(Folder{ID: "notes", Path: dir, Peers: []Peer{{Device: "desktop", SyncthingID: idA}}})
+	if err := r.step(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(index); err != nil {
+		t.Fatalf("a folder that waits was forgotten: %v", err)
+	}
+	set()
+	if err := r.step(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(index); err == nil {
+		t.Fatal("the index of a stopped folder is still there")
 	}
 }

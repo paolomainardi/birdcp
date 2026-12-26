@@ -8,6 +8,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -213,6 +214,8 @@ type runner struct {
 	child   *process
 	notYet  time.Time
 	missing map[string]bool
+	// ignoring is by the path of the folder.
+	ignoring map[string]ignoring
 }
 
 func (r *runner) step(ctx context.Context) error {
@@ -224,6 +227,8 @@ func (r *runner) step(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	none := len(st.Folders) == 0
+	st.Folders = r.ignore(ctx, st.Folders)
 	want, err := r.want(st)
 	if err != nil {
 		return err
@@ -231,6 +236,9 @@ func (r *runner) step(ctx context.Context) error {
 	switch {
 	case want == nil:
 		r.stop()
+		if none { // not when a folder only waits
+			return r.Store.forgetFiles()
+		}
 		return nil
 	case r.child == nil:
 		if time.Now().Before(r.notYet) {
@@ -255,6 +263,23 @@ func (r *runner) step(ctx context.Context) error {
 	}
 	r.Log.Info("syncing folders", "folders", len(want.Folders))
 	return nil
+}
+
+// forgetFiles removes what Syncthing remembers about the files of folders that
+// do not sync any more. A running Syncthing does it itself, but not when the
+// last folder goes away. Otherwise, files deleted after a stop would be deleted
+// on the other device when the folder syncs again.
+func (s *Store) forgetFiles() error {
+	entries, err := os.ReadDir(s.home())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "index-") {
+			err = errors.Join(err, os.RemoveAll(filepath.Join(s.home(), e.Name())))
+		}
+	}
+	return err
 }
 
 // up reports whether Syncthing answers. One that never does is stopped.
