@@ -4,6 +4,10 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+### Added
+
+- `birdcp sync restore` lists the synced files that were changed or deleted, and brings back the version you choose.
+
 ## [0.5.0] - 2026-12-26
 
 ### Added
