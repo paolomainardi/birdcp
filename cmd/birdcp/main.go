@@ -349,7 +349,7 @@ func printDevices(ctx context.Context, u *ui.UI, snap *devices.Snapshot, st *net
 			case !ok || snap.Verify(st, d) != nil:
 				rows[i] = row{mark: u.Dim("○"), state: "not reachable", dim: true}
 			default:
-				err := probe(ctx, netip.AddrPortFrom(d.IP, port))
+				err := probe(ctx, local, netip.AddrPortFrom(d.IP, port))
 				switch {
 				case err == nil:
 					rows[i] = row{mark: u.Green("●"), state: u.Green("ready")}
@@ -382,8 +382,8 @@ func isPhone(system string) bool {
 }
 
 // probe opens and closes a connection to see whether a receiver is there.
-func probe(ctx context.Context, addr netip.AddrPort) error {
-	conn, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "tcp", addr.String())
+func probe(ctx context.Context, local netip.Addr, addr netip.AddrPort) error {
+	conn, err := (&net.Dialer{Timeout: 2 * time.Second, Control: bind.To(local)}).DialContext(ctx, "tcp", addr.String())
 	if err != nil {
 		return err
 	}
@@ -714,10 +714,11 @@ func serve(ctx context.Context, srv *receive.Server, port uint16, dir string, lo
 	}
 }
 
-// serveWhile serves until the NetBird address is no longer addr.
+// serveWhile serves until NetBird has another address or another interface.
 func serveWhile(ctx context.Context, srv *receive.Server, l net.Listener, addr netip.Addr) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	started, _ := bind.Index(addr)
 	go func() {
 		for range time.Tick(retryEvery) {
 			if ctx.Err() != nil {
@@ -725,6 +726,11 @@ func serveWhile(ctx context.Context, srv *receive.Server, l net.Listener, addr n
 			}
 			// An error can be temporary: only a different address counts.
 			if now, err := localAddr(ctx); err == nil && now != addr {
+				cancel()
+				return
+			}
+			// NetBird makes its interface again when it restarts.
+			if now, err := bind.Index(addr); err == nil && now != started {
 				cancel()
 				return
 			}

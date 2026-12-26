@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"syscall"
 )
 
@@ -33,23 +34,38 @@ func To(addr netip.Addr) func(network, address string, c syscall.RawConn) error 
 	}
 }
 
+// Index is the number of the interface with the address addr. It changes when
+// the interface is made again, also with the same name and address.
+func Index(addr netip.Addr) (int, error) {
+	i, err := withAddr(addr)
+	return i.Index, err
+}
+
 func withAddr(addr netip.Addr) (net.Interface, error) {
 	all, err := net.Interfaces()
 	if err != nil {
 		return net.Interface{}, err
 	}
+	var found []net.Interface
 	for _, i := range all {
 		addrs, err := i.Addrs()
 		if err != nil {
 			continue // it went away
 		}
-		for _, a := range addrs {
+		if slices.ContainsFunc(addrs, func(a net.Addr) bool {
 			p, err := netip.ParsePrefix(a.String())
 			// The whole of 127.0.0.0/8 works without being assigned.
-			if err == nil && (p.Addr().Unmap() == addr || addr.IsLoopback() && p.Contains(addr)) {
-				return i, nil
-			}
+			return err == nil && (p.Addr().Unmap() == addr || addr.IsLoopback() && p.Contains(addr))
+		}) {
+			found = append(found, i)
 		}
 	}
-	return net.Interface{}, fmt.Errorf("%w %s", ErrNoInterface, addr)
+	switch len(found) {
+	case 0:
+		return net.Interface{}, fmt.Errorf("%w %s", ErrNoInterface, addr)
+	case 1:
+		return found[0], nil
+	}
+	// For example two VPNs. Nothing says which one is NetBird.
+	return net.Interface{}, fmt.Errorf("the interfaces %s and %s both have the address %s", found[0].Name, found[1].Name, addr)
 }
