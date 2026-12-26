@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -157,7 +158,10 @@ func (a *api) fill(ctx context.Context, row *Status, syncthingID string, connect
 	}
 	if here.PullErrors > 0 {
 		var list struct {
-			Errors []struct{ Path, Error string } `json:"errors"`
+			Errors []struct {
+				Path  string `json:"path"`
+				Error string `json:"error"`
+			} `json:"errors"`
 		}
 		_ = a.get(ctx, "/rest/folder/errors", folder, &list)
 		for _, e := range list.Errors {
@@ -195,7 +199,11 @@ func explain(reason, folder string) (text, fix string) {
 	case has("no space left", "insufficient space"):
 		return "the disk is full", "free some space"
 	case has("permission denied", "operation not permitted"):
-		return "birdcp has no permission to use it", "give birdcp access to the folder"
+		fix := "check who owns the folder and its files"
+		if runtime.GOOS == "darwin" {
+			fix = "allow it in System Settings > Privacy & Security > Files and Folders, or check who owns the folder"
+		}
+		return "birdcp has no permission to use it", fix
 	}
 	return reason, ""
 }
