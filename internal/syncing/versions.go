@@ -301,7 +301,7 @@ func (st State) Locate(file string) (f Folder, name string, ok bool) {
 func ValidPath(name string) bool {
 	first, _, _ := strings.Cut(name, "/")
 	return name != "." && len(name) <= 4096 && filepath.IsLocal(name) && path.Clean(name) == name &&
-		utf8.ValidString(name) && !strings.ContainsRune(name, 0) && first != versions && first != marker
+		utf8.ValidString(name) && !strings.ContainsRune(name, 0) && !strings.EqualFold(first, versions) && !strings.EqualFold(first, marker)
 }
 
 // KeptAnswer says when the versions of a file were replaced, the newest first.

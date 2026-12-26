@@ -153,15 +153,7 @@ func findKept(ctx context.Context, store *syncing.Store, st syncing.State, arg s
 	if !syncing.ValidPath(name) {
 		return nil, nil, fmt.Errorf("%s is where sync keeps its own files: run `birdcp sync restore %s` to see what can come back", ui.Clean(arg), syncing.Quote(folder.Path))
 	}
-	file := syncing.Kept{Folder: folder, Name: name}
-	for _, k := range list {
-		if of, ok := syncing.ConflictOf(k.Name); ok && of == name {
-			file.Copies = append(file.Copies, k.Path())
-		}
-		if k.Name == name {
-			file.Versions = k.Versions
-		}
-	}
+	file := keptFile(folder, name, list)
 	if len(file.Versions) > 0 {
 		return &file, nil, nil
 	}
@@ -170,6 +162,23 @@ func findKept(ctx context.Context, store *syncing.Store, st syncing.State, arg s
 		return nil, below, nil
 	}
 	return &file, nil, nil
+}
+
+// keptFile collects what a list has of one file.
+func keptFile(f syncing.Folder, name string, list []syncing.Kept) syncing.Kept {
+	file := syncing.Kept{Folder: f, Name: name}
+	for _, k := range list {
+		if k.Folder.ID != f.ID {
+			continue
+		}
+		if of, ok := syncing.ConflictOf(k.Name); ok && of == name {
+			file.Copies = append(file.Copies, k.Path())
+		}
+		if k.Name == name {
+			file.Versions = k.Versions
+		}
+	}
+	return file
 }
 
 // findByName takes the path below a synced folder, from any directory. Another
@@ -182,7 +191,11 @@ func findByName(ctx context.Context, store *syncing.Store, st syncing.State, arg
 		if err != nil {
 			return nil, nil, err
 		}
-		found = slices.DeleteFunc(list, func(k syncing.Kept) bool { return k.Name != name })
+		for _, f := range st.Folders {
+			if k := keptFile(f, name, list); len(k.Versions)+len(k.Copies) > 0 {
+				found = append(found, k)
+			}
+		}
 	}
 	switch len(found) {
 	case 0:

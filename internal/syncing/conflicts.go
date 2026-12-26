@@ -59,7 +59,8 @@ func ConflictOf(name string) (string, bool) {
 	file := m[1] + m[2]
 	// Another device can make a copy of any name. These belong to Syncthing: its
 	// settings, and downloads that are not complete.
-	if file == "" || file == ".stignore" || strings.HasPrefix(file, ".syncthing.") || strings.HasPrefix(file, "~syncthing~") {
+	own := strings.ToLower(file) // a Mac does not tell them apart
+	if own == "" || own == ".stignore" || strings.HasPrefix(own, ".syncthing.") || strings.HasPrefix(own, "~syncthing~") {
 		return "", false
 	}
 	return dir + file, true
@@ -82,7 +83,7 @@ func walkConflicts(ctx context.Context, f Folder, found func(file, name string))
 				unread = err
 			}
 			return nil
-		case d.IsDir() && (d.Name() == marker || d.Name() == versions):
+		case at == filepath.Join(f.Path, marker), at == filepath.Join(f.Path, versions):
 			return fs.SkipDir
 		case !d.Type().IsRegular():
 			return nil
@@ -131,6 +132,9 @@ func Conflicts(ctx context.Context, f Folder) ([]Conflict, error) {
 // ConflictAt returns the conflict of one file. With the name of a conflict
 // copy, it has only that one, and more is how many others the file has.
 func ConflictAt(f Folder, name string) (c Conflict, more int, err error) {
+	if !ValidPath(name) {
+		return Conflict{}, 0, nil
+	}
 	file, isCopy := ConflictOf(name)
 	if !isCopy {
 		file = name

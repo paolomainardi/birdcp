@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -29,12 +30,13 @@ func countConflicts(ctx context.Context, st syncing.State, rows []syncing.Status
 	for _, f := range st.Folders {
 		wg.Go(func() {
 			n, err := syncing.CountConflicts(ctx, f)
+			partial := err != nil && !errors.Is(err, os.ErrNotExist) // the row says when the folder is away
 			for i := range rows {
 				if rows[i].ID != f.ID {
 					continue
 				}
-				rows[i].Conflicts, rows[i].ConflictsPartial = n, errors.Is(err, context.DeadlineExceeded)
-				if n > 0 || rows[i].ConflictsPartial {
+				rows[i].Conflicts, rows[i].ConflictsPartial = n, partial
+				if n > 0 || partial {
 					rows[i].ConflictsFix = "run `birdcp sync conflicts " + syncing.Quote(f.Path) + "`"
 				}
 			}
@@ -46,7 +48,7 @@ func countConflicts(ctx context.Context, st syncing.State, rows []syncing.Status
 func printConflictCount(u *ui.UI, r syncing.Status) {
 	switch {
 	case r.ConflictsPartial && r.Conflicts == 0:
-		u.Line("    ", u.Dim("too many files to look for conflicts here"))
+		u.Line("    ", u.Dim("not every file was looked at for conflicts"))
 	case r.ConflictsPartial:
 		u.Line("    ", u.Yellow("at least "+count(r.Conflicts, "file")+" changed on both devices"))
 	case r.Conflicts > 0:
@@ -101,7 +103,7 @@ func runSyncConflicts(ctx context.Context, store *syncing.Store, args []string, 
 				return ctx.Err()
 			}
 			failed = true
-			printError(ui.New(stderr), err)
+			printError(ui.New(stderr), errors.New(ui.Clean(err.Error())))
 		}
 		list = append(list, slices.DeleteFunc(found, func(c syncing.Conflict) bool {
 			return below != "." && c.Name != below && !strings.HasPrefix(c.Name, below+"/")

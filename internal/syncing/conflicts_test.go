@@ -14,7 +14,7 @@ func TestConflictOf(t *testing.T) {
 	for name, want := range map[string]string{
 		"notes" + tag + ".txt": "notes.txt", "a/b" + tag + ".tar": "a/b.tar", "Makefile" + tag: "Makefile", tag + ".env": ".env",
 		"a.tar" + tag + ".gz": "a.tar.gz", "a.sync-conflict-20261226-101500-.txt": "a.txt",
-		tag + ".stignore": "", ".syncthing.Makefile" + tag + ".tmp": "", "sub/~syncthing~a" + tag + ".tmp": "",
+		tag + ".stignore": "", tag + ".STIGNORE": "", ".syncthing.Makefile" + tag + ".tmp": "", "sub/~syncthing~a" + tag + ".tmp": "",
 		"notes.txt": "", tag: "", "dir" + tag + ".d/notes.txt": "", "a.sync-conflict-1.txt": "", "a" + tag + ".b.c": "",
 	} {
 		if got, ok := ConflictOf(name); got != want || ok != (want != "") {
@@ -135,13 +135,17 @@ func TestResolveIsCareful(t *testing.T) {
 func TestCountConflicts(t *testing.T) {
 	newStore(t)
 	f := Folder{Path: t.TempDir()}
-	for _, name := range []string{"a.txt", "a" + oldCopy + ".txt", "a" + recentCopy + ".txt", "sub/b" + oldCopy, ".stversions/c" + oldCopy + "~20261226-101500.txt"} {
+	for _, name := range []string{"a.txt", "a" + oldCopy + ".txt", "a" + recentCopy + ".txt", "sub/b" + oldCopy, "sub/.stversions/d" + oldCopy, ".stversions/c" + oldCopy + "~20261226-101500.txt"} {
 		put(t, f.Path, name, "")
+	}
+	put(t, f.Path, ".stversions/e"+oldCopy, "")
+	if c, _, err := ConflictAt(f, ".stversions/e"+oldCopy); err != nil || len(c.Others) != 0 {
+		t.Errorf("an old version is a conflict: %+v, %v", c, err)
 	}
 	if err := os.Symlink("a.txt", filepath.Join(f.Path, "link"+oldCopy)); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := CountConflicts(t.Context(), f); n != 2 || err != nil {
+	if n, err := CountConflicts(t.Context(), f); n != 3 || err != nil {
 		t.Errorf("%d, %v", n, err)
 	}
 	if os.Getuid() != 0 {
