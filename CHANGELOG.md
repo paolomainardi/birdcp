@@ -6,6 +6,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ### Added
 
+- `birdcp clip <device>:` puts the text or image on this clipboard on the clipboard of another device. `-no-clipboard` on `birdcp service install` refuses it.
 - `birdcp history` shows what this device received, when and from which device.
 
 ## [0.5.0] - 2026-12-26
