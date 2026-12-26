@@ -50,8 +50,12 @@ func acceptFlags(fs *flag.FlagSet) acceptOptions {
 	return acceptOptions{
 		all:   fs.Bool("all", false, "accept every request"),
 		merge: fs.Bool("merge", false, "accept also when the folder here already has files"),
-		from:  fs.String("from", "", "only requests from this `device`"),
+		from:  fromFlag(fs),
 	}
+}
+
+func fromFlag(fs *flag.FlagSet) *string {
+	return fs.String("from", "", "only requests from this `device`")
 }
 
 func runSync(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
@@ -582,7 +586,11 @@ func chooseOffers(ctx context.Context, out *ui.UI, in *bufio.Reader, list []offe
 			}
 			return chosen, nil
 		}
-		out.Warn("Write numbers from the list, for example 1 2.")
+		if len(list) == 1 {
+			out.Warn("Answer y or n.")
+		} else {
+			out.Warn("Write numbers from the list, for example 1 2.")
+		}
 	}
 }
 
@@ -646,7 +654,7 @@ func isTerminal(r io.Reader) bool {
 
 func runSyncDecline(store *syncing.Store, args []string, stdout, stderr io.Writer) error {
 	fs := newFlags("sync decline [-from <device>] <name>", stderr)
-	from := fs.String("from", "", "only requests from this `device`")
+	from := fromFlag(fs)
 	args, err := parseMixed(fs, args)
 	if err != nil {
 		return err

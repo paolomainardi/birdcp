@@ -4,6 +4,10 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+### Added
+
+- `birdcp sync <folder> <device>:` keeps a folder the same on two devices, in both directions, after you accept it on the other one with `birdcp sync accept`. It needs [Syncthing](https://syncthing.net) on both devices.
+
 ## [0.2.0] - 2026-12-26
 
 ### Added

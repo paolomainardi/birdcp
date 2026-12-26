@@ -87,7 +87,7 @@ func (s *Store) render(st State, list []devices.Device, local netip.AddrPort, pe
 		Version: st.Identity.ConfigVersion,
 		Devices: []deviceXML{{ID: st.Identity.SyncthingID, Name: "this device", Address: "dynamic"}},
 		GUI:     guiXML{Enabled: true, Address: s.socket(), Mode: "0600", APIKey: st.Identity.APIKey},
-		Options: optionsXML{Listen: "tcp://" + local.String(), UsageReports: -1, Reconnect: 15},
+		Options: optionsXML{Listen: "tcp://" + local.String(), UsageReports: -1, Reconnect: 5},
 	}
 	known := map[string]bool{}
 	for _, f := range st.Folders {

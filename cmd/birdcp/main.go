@@ -97,11 +97,11 @@ func main() {
 	}
 }
 
-// printError shows an error. The text after ": run" or ": see" is the way out,
+// printError shows an error. The text after ": run", ": see" or ": on" is the way out,
 // so it gets its own line.
 func printError(u *ui.UI, err error) {
 	text := err.Error()
-	for _, sep := range []string{": run ", ": see "} {
+	for _, sep := range []string{": run ", ": see ", ": on "} {
 		if problem, hint, ok := strings.CutLast(text, sep); ok {
 			u.Fail(problem)
 			u.Hint(strings.TrimPrefix(sep, ": ") + hint)

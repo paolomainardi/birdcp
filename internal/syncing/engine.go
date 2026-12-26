@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -165,6 +167,7 @@ func (e *Engine) Run(ctx context.Context, addr netip.Addr) {
 		running []byte
 		wait    time.Time
 		lastErr string
+		missing = map[string]bool{}
 	)
 	stop := func() {
 		if child != nil {
@@ -192,6 +195,9 @@ func (e *Engine) Run(ctx context.Context, addr netip.Addr) {
 				}
 			}
 		}
+		if child != nil {
+			e.wake(ctx, missing)
+		}
 		text := ""
 		if err != nil {
 			text = err.Error()
@@ -208,6 +214,24 @@ func (e *Engine) Run(ctx context.Context, addr netip.Addr) {
 			return
 		case <-tick.C:
 		}
+	}
+}
+
+// wake tells Syncthing about a folder that came back, for example with its
+// disk. On its own it can take minutes to look again.
+func (e *Engine) wake(ctx context.Context, missing map[string]bool) {
+	st, err := e.Store.Load()
+	if err != nil {
+		return
+	}
+	for _, f := range st.Folders {
+		_, err := os.Stat(filepath.Join(f.Path, marker))
+		if err == nil && missing[f.ID] {
+			api := e.Store.api(st.Identity.APIKey)
+			err = api.do(ctx, http.MethodPost, "/rest/db/scan", url.Values{"folder": {f.ID}}, nil)
+			api.http.CloseIdleConnections()
+		}
+		missing[f.ID] = err != nil
 	}
 }
 

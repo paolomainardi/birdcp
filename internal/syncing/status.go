@@ -110,8 +110,8 @@ func (a *api) fill(ctx context.Context, row *Status, p Peer, connected bool, ask
 	row.Files, row.Size = here.GlobalFiles, here.GlobalBytes
 
 	if here.Error != "" {
-		row.State, row.Problems = Problem, []FileProblem{{File: row.Folder, Reason: here.Error}}
-		row.Fix = fixFolder(here.Error)
+		row.State, row.Problems = Problem, []FileProblem{{File: row.Folder, Reason: plainReason(here.Error)}}
+		row.Fix = fixFolder(here.Error, row.Folder)
 		return
 	}
 	var there struct {
@@ -166,6 +166,8 @@ func plainReason(reason string) string {
 	switch {
 	case strings.Contains(reason, "uses different upper or lowercase"):
 		return "another file has the same name in upper or lower case: rename one of them"
+	case strings.Contains(reason, "path missing"), strings.Contains(reason, "marker missing"):
+		return "the folder is not there, so nothing is synced or deleted"
 	case strings.Contains(reason, "no space left"), strings.Contains(reason, "insufficient space"):
 		return "the disk is full"
 	case strings.Contains(reason, "permission denied"), strings.Contains(reason, "operation not permitted"):
@@ -174,10 +176,10 @@ func plainReason(reason string) string {
 	return reason
 }
 
-func fixFolder(reason string) string {
+func fixFolder(reason, folder string) string {
 	switch {
 	case strings.Contains(reason, "marker missing"), strings.Contains(reason, "path missing"):
-		return "bring the folder back, or run `birdcp sync stop` if you removed it on purpose"
+		return "bring it back, or run `birdcp sync stop " + Quote(folder) + "` if you removed it on purpose"
 	case strings.Contains(reason, "permission denied"), strings.Contains(reason, "operation not permitted"):
 		return "give birdcp access to the folder"
 	}
@@ -209,7 +211,12 @@ func (s *Store) api(key string) *api {
 }
 
 func (a *api) get(ctx context.Context, path string, query url.Values, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://syncthing"+path+"?"+query.Encode(), http.NoBody)
+	return a.do(ctx, http.MethodGet, path, query, out)
+}
+
+// do reads the answer into out, unless it is nil.
+func (a *api) do(ctx context.Context, method, path string, query url.Values, out any) error {
+	req, err := http.NewRequestWithContext(ctx, method, "http://syncthing"+path+"?"+query.Encode(), http.NoBody)
 	if err != nil {
 		return err
 	}
@@ -221,6 +228,9 @@ func (a *api) get(ctx context.Context, path string, query url.Values, out any) e
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("syncthing answered %s", resp.Status)
+	}
+	if out == nil {
+		return nil
 	}
 	return json.UnmarshalRead(io.LimitReader(resp.Body, 16<<20), out)
 }

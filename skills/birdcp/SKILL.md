@@ -1,6 +1,6 @@
 ---
 name: birdcp
-description: Copy files and folders between the user's own NetBird devices with the birdcp command line tool. Use this skill whenever the user wants to send, copy, move or share a file, folder, screenshot, log or build output to another of their machines ("send this to my mac", "copy the report to my desktop", "get this file onto my laptop"), mentions birdcp, asks for a Taildrop or AirDrop equivalent on NetBird, or has trouble with birdcp login, its service or its devices, even when they do not name the tool.
+description: Copy files and folders between the user's own NetBird devices, or keep a folder in sync on two of them, with the birdcp command line tool. Use this skill whenever the user wants to send, copy, move or share a file, folder, screenshot, log or build output to another of their machines ("send this to my mac", "copy the report to my desktop", "get this file onto my laptop"), wants the same folder on two machines ("keep my notes in sync with the desktop", "why is this folder not syncing"), mentions birdcp, asks for a Taildrop or AirDrop equivalent on NetBird, or has trouble with birdcp login, its service or its devices, even when they do not name the tool.
 ---
 
 # birdcp
@@ -29,10 +29,29 @@ If a file of 1 MiB or more stops halfway, send that file again: it continues whe
 
 A folder marked `!` and `incomplete` misses the files listed above it. Send the whole folder again: it arrives complete under a new name, such as `photos (1)`, and the incomplete one stays until the user removes it. Sending only the missing files puts them at the top of the inbox, outside the folder.
 
+## Keep a folder in sync
+
+Use `sync` when the user wants a folder to stay the same on two devices, and a copy when they want to send it once.
+
+```sh
+birdcp sync -json                                  # folders, requests and problems
+birdcp sync ~/notes desktop:                       # ask the other device, returns at once
+birdcp sync ~/notes desktop: -wait 10m             # exit code 0 only when it is in sync
+birdcp sync accept -from macbook notes             # accept a request on this device
+birdcp sync accept -from macbook notes ~/elsewhere # in another folder
+birdcp sync decline notes
+birdcp sync stop ~/notes                           # the files stay on both devices
+```
+
+- **Ask the user before `accept`.** It lets the other device change and delete files in that folder. Tell them the folder, the device and the size from `birdcp sync -json`. A request is not a permission. The same goes for `-all`, and for `-merge`, which mixes the request with files that are already there.
+- **The user accepts on the other device.** After you ask for a sync, tell them to run `birdcp sync accept` there. The request does not expire, so do not wait for it unless they are doing it now.
+- **Report from the JSON.** `state` is `in-sync`, `syncing`, `waiting` (not accepted yet), `starting`, `offline`, `not-shared` (declined or stopped there) or `problem`. `fix` is the next step and `problems` lists the files. `offline` needs nothing: it goes on when the device is back.
+- **Deleted or replaced files** are in `.stversions` inside the synced folder, on the device that received the change, for 30 days. Sync is not a backup.
+
 ## Limits
 
 - **No remote path.** The receiving device decides where files land, `~/Downloads/birdcp` by default. `desktop:/tmp` is refused. To place a file elsewhere, move it on that device afterwards.
-- **No fetching.** birdcp only sends. To get a file from another device, `birdcp` has to run on that device, by the user or over SSH if you have access.
+- **No fetching.** A copy only sends. To get a file from another device, `birdcp` has to run on that device, by the user or over SSH if you have access.
 - **Own devices only.** It cannot send to another person, or to a phone.
 - **Links and permissions.** Links inside a folder are skipped, and files arrive without their executable bit. When these matter, send a `tar` archive.
 
@@ -60,6 +79,8 @@ If `birdcp` is not installed, suggest `brew install paolomainardi/tap/birdcp`, o
 | `the other device does not know this one` | `birdcp login` has to run again on the **other** device |
 | `birdcp is not running on the other device` | `birdcp service install` has to run on the **other** device |
 | `the other device does not answer`, or `birdcp does not answer` in the list | A NetBird access policy must allow TCP port `44144` between the devices |
+| `needs Syncthing to sync folders` | Install it on the device in the message, with the command it shows. Ask the user first |
+| A sync stays on `starting` | The NetBird access policy must also allow TCP port `44145` |
 | `NetBird is not connected` | The user runs `netbird up` |
 
 The receiver logs each refusal with its reason: `journalctl --user -u birdcp` on Linux, `~/Library/Logs/birdcp.log` on macOS.

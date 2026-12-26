@@ -327,6 +327,19 @@ func TestTwoDevices(t *testing.T) {
 	if kept, _ := filepath.Glob(filepath.Join(target, ".stversions", "back*")); len(kept) != 1 {
 		t.Fatalf("kept: %v", kept)
 	}
+	// A folder that is not there, for example on a disk that is not mounted,
+	// must not look like deleted files.
+	if err := os.Rename(notes, notes+".away"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "missing folder", func() bool { return status(a, b, "macbook").State == Problem })
+	if _, err := os.Stat(filepath.Join(target, "a's $x.txt")); err != nil {
+		t.Fatalf("a missing folder deleted files: %v", err)
+	}
+	if err := os.Rename(notes+".away", notes); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "folder is back", func() bool { return status(a, b, "macbook").State == InSync })
 	if err := b.Stop(r.ID, ""); err != nil {
 		t.Fatal(err)
 	}

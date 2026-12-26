@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/paolomainardi/birdcp/internal/devices"
+	"github.com/paolomainardi/birdcp/internal/syncing"
 )
 
 //go:embed completions
@@ -77,6 +78,16 @@ func candidates(args []string, list func() []devices.Device) []string {
 		_, _ = receiveFlags(fs)
 	case "login":
 		loginFlags(fs)
+	case "sync":
+		if len(words) == 1 && !strings.HasPrefix(current, "-") {
+			return []string{
+				"accept\taccept a request", "decline\trefuse a request", "stop\tstop syncing a folder, and keep the files", completeFiles,
+			}
+		}
+		if len(words) > 1 && slices.Contains([]string{"accept", "decline", "stop"}, words[1]) {
+			return syncCandidates(words[1], words[2:], current)
+		}
+		syncFlags(fs)
 	case "completion":
 		if len(words) == 1 {
 			return shells
@@ -127,13 +138,8 @@ func candidates(args []string, list func() []devices.Device) []string {
 	}
 	switch {
 	case strings.HasPrefix(current, "-"):
-		var out []string
-		fs.VisitAll(func(f *flag.Flag) {
-			_, help := flag.UnquoteUsage(f)
-			out = append(out, "-"+f.Name+"\t"+help)
-		})
-		return out
-	case !isCopy:
+		return flagCandidates(fs)
+	case !isCopy && command != "sync":
 		return nil
 	}
 	var out []string
@@ -143,6 +149,49 @@ func candidates(args []string, list func() []devices.Device) []string {
 		}
 	}
 	return append(out, completeFiles)
+}
+
+// syncCandidates offers the requests and the folders there are.
+func syncCandidates(command string, words []string, current string) []string {
+	store, err := syncing.DefaultStore()
+	if err != nil {
+		return nil
+	}
+	st, err := store.Load()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	switch {
+	case command == "stop":
+		for _, f := range st.Folders {
+			out = append(out, f.Path+"\tin sync with "+f.Peers[0].Device)
+		}
+	case strings.HasPrefix(current, "-"):
+		fs := newFlags("", io.Discard)
+		if command == "accept" {
+			acceptFlags(fs)
+		} else {
+			fromFlag(fs)
+		}
+		return flagCandidates(fs)
+	case slices.ContainsFunc(words, func(w string) bool { return !strings.HasPrefix(w, "-") }):
+		return []string{completeFiles} // the folder to use
+	default:
+		for _, r := range st.Requests {
+			out = append(out, r.Name+"\tfrom "+r.From.Device)
+		}
+	}
+	return out
+}
+
+func flagCandidates(fs *flag.FlagSet) []string {
+	var out []string
+	fs.VisitAll(func(f *flag.Flag) {
+		_, help := flag.UnquoteUsage(f)
+		out = append(out, "-"+f.Name+"\t"+help)
+	})
+	return out
 }
 
 func takesValue(fs *flag.FlagSet, name string) bool {

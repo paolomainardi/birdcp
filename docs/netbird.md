@@ -26,15 +26,17 @@ A person's devices reach each other, and nobody else's. This is the safer choice
    | Source      | `devices-ada` |
    | Destination | `devices-ada` |
    | Protocol    | `TCP`         |
-   | Ports       | `44144`       |
+   | Ports       | `44144`, `44145` |
+
+`44144` is for copies and `44145` for [folders in sync](../README.md#keep-a-folder-in-sync). Leave out the second one if nobody syncs folders.
 
 Repeat for each person.
 
 ### One policy for a whole team
 
-This is one policy for everybody, with the team's group, for example `staff`, as both source and destination, and the same protocol and port.
+This is one policy for everybody, with the team's group, for example `staff`, as both source and destination, and the same protocol and ports.
 
-birdcp still refuses files from other people. But every device of the team can now see the others and reach their port `44144`, so prefer the first way when you can.
+birdcp still refuses files from other people. But every device of the team can now see the others and reach these ports, so prefer the first way when you can.
 
 ## 2. Let people see their own devices
 
@@ -62,6 +64,7 @@ birdcp devices
 | A device is not in the list                              | Step 3: it was not connected with your user                    |
 | `this device does not belong to the signed-in user`      | Step 2, or step 3 for this device                              |
 | `not reachable`, or `birdcp does not answer`             | Step 1: no policy connects the two devices on port `44144`     |
+| `birdcp sync` stays on `connecting`                       | Step 1: the policy does not allow port `44145`                 |
 | `online, birdcp is not running`                          | NetBird is fine. Run `birdcp service install` on that device   |
 | `ready`                                                  | Nothing                                                        |
 
@@ -75,7 +78,7 @@ birdcp login -issuer https://id.example.com -client-id <id>
 
 ## Another port
 
-`44144` is only the default. If you choose another one, use it in the policy and pass the same `-port` to `birdcp service install` and when you copy.
+`44144` is only the default for copies. If you choose another one, use it in the policy and pass the same `-port` to `birdcp service install` and when you copy. Sync finds only devices on the default port.
 
 ---
 

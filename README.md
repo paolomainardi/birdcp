@@ -23,6 +23,7 @@ Type `birdcp photo.png desktop:` and the file lands in `~/Downloads/birdcp` on y
 - **Works like `scp`.** Copy files, or whole folders with `-r`.
 - **Short names.** `desk:` is enough for `desktop:` when only one device matches.
 - **Tab completion** for devices, files and options in bash, zsh and fish.
+- **Keeps folders the same.** `birdcp sync ~/notes desktop:` keeps a folder in sync on two devices, in both directions.
 - **Right-click to send.** Choose `Send with birdcp` in Finder or in your Linux file manager.
 - **Always listening.** A background service receives files and shows a notification.
 - **Clear output.** See which devices are ready, the speed and the time left. In a script, the output is plain text and the exit code tells whether everything arrived.
@@ -37,7 +38,7 @@ Type `birdcp photo.png desktop:` and the file lands in `~/Downloads/birdcp` on y
 - **Only your devices.** A device refuses files from anybody else, colleagues on the same network included.
 - **Encrypted** all the way by NetBird. Nothing is stored in between.
 - **Checked.** A file appears only when its checksum matches.
-- **Never overwrites.** A second `notes.pdf` becomes `notes (1).pdf`.
+- **Copies never overwrite.** A second `notes.pdf` becomes `notes (1).pdf`.
 - **No credentials left behind.** You sign in once, and the token is discarded.
 
 It also comes with a [skill for AI agents](#use-it-from-an-ai-agent), so you can ask yours to "send this report to my desktop".
@@ -51,7 +52,7 @@ If you already use SSH between your devices, `scp` and `rsync` work well over Ne
 - **Nothing is replaced.** `scp` overwrites a file with the same name.
 - **It continues** a large file after an interruption. `scp` starts again.
 
-Choose `rsync` to keep two folders the same, to copy to a server, or for the best speed with many small files.
+Choose `rsync` to copy to a server, or for the best speed with many small files.
 
 ### Speed
 
@@ -155,6 +156,47 @@ Run it again. What happens depends on what you were copying:
 | A file over about 1 MB | It continues from where it stopped, for up to 7 days                |
 | A smaller file         | It starts again                                                     |
 | A folder               | It starts again in a new folder, and you can delete the partial one |
+
+### Keep a folder in sync
+
+```console
+macbook$ birdcp sync ~/notes desktop:
+✓ Asked desktop to sync notes    214 files, 38.0 MB
+  → on desktop, run birdcp sync accept
+```
+
+Then accept it on the other device:
+
+```console
+desktop$ birdcp sync accept
+ 1  notes  from macbook  214 files, 38.0 MB  → ~/notes
+
+Changes and deletions go both ways. Removed files are kept for 30 days.
+Sync it? [y/N] y
+✓ notes syncs with macbook in ~/notes
+```
+
+From then on, a change on one device appears on the other within seconds. When a device is off, the sync goes on when it is back.
+
+| Command                              | What it does                                                 |
+| ------------------------------------ | ------------------------------------------------------------ |
+| `birdcp sync`                        | Shows the folders in sync, the requests and what needs you   |
+| `birdcp sync <folder> <device>:`     | Asks a device to sync a folder                               |
+| `birdcp sync accept [name] [folder]` | Accepts a request, in another folder if you give one         |
+| `birdcp sync decline <name>`         | Refuses a request                                            |
+| `birdcp sync stop <folder>`          | Stops the sync. The files stay on both devices               |
+
+Good to know:
+
+- **Accept only what you want changed.** The other device can then change and delete files in that folder.
+- **It is not a backup.** A file you delete also goes away on the other device. That device keeps the last five versions of a file that was changed or deleted, for 30 days, in the `.stversions` folder inside the synced one.
+- **When both devices change a file**, both versions stay. One gets `sync-conflict` in its name.
+- **Files that are already there** are mixed with the new ones only after you say yes.
+- **Upper and lower case.** `Notes.txt` and `notes.txt` cannot both exist on a Mac. `birdcp sync` tells you to rename one.
+
+[Syncthing](https://syncthing.net) does the syncing. birdcp runs its own, apart from any you already use, and only between your devices. Homebrew and the Arch package install it with birdcp. Otherwise, birdcp tells you what to install.
+
+Devices sync over a second port, `44145`. If your NetBird network allows only the first one, [allow both](docs/netbird.md).
 
 ### Other commands
 
