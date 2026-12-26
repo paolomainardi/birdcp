@@ -119,7 +119,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runComplete(args[1:], stdout)
 	}
 	if args[0] == filemenu.Command {
-		return runMenuSend(ctx, args[1:])
+		runMenuSend(ctx, args[1:])
+		return nil
 	}
 	// A device at the end makes it a copy, even of a file called "devices".
 	if strings.HasSuffix(args[len(args)-1], ":") {

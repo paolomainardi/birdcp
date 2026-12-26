@@ -55,13 +55,12 @@ func setUpMenu(ctx context.Context, u *ui.UI, off bool) {
 }
 
 // runMenuSend sends the files selected in a file manager. There is no terminal,
-// so questions are dialogs and results are notifications.
-func runMenuSend(ctx context.Context, paths []string) error {
-	err := menuSend(ctx, paths)
-	if err != nil {
+// so questions are dialogs and results are notifications. It never fails:
+// macOS would show a second message about its own shell script.
+func runMenuSend(ctx context.Context, paths []string) {
+	if err := menuSend(ctx, paths); err != nil {
 		notify.Send(context.WithoutCancel(ctx), "birdcp could not send", strings.ReplaceAll(err.Error(), "`", ""))
 	}
-	return err
 }
 
 func menuSend(ctx context.Context, paths []string) error {

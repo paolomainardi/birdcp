@@ -73,7 +73,7 @@ jobs:
           action="$HOME/Library/Services/Send with birdcp.workflow"
           plutil -lint "$action/Contents/Info.plist" "$action/Contents/document.wflow"
           echo hello > "$RUNNER_TEMP/a file.txt"
-          automator -i "$RUNNER_TEMP/a file.txt" "$action" || true # no device list here
+          automator -i "$RUNNER_TEMP/a file.txt" "$action"
           cat "$RUNNER_TEMP/shown"
           grep -F "no device list yet" "$RUNNER_TEMP/shown"
           "$RUNNER_TEMP/birdcp" service uninstall
