@@ -30,6 +30,7 @@ func TestComplete(t *testing.T) {
 		{"-", "-port -r"},
 		{"a.txt|", "laptop: desktop: tablet: all: :files"},
 		{"a.txt|desktop:|", "laptop: tablet: all:"},
+		{"a.txt|desktop:|-r|", "laptop: tablet: all:"},
 		{"a.txt|desktop|:|", "laptop: tablet: all:"}, // as bash splits it
 		{"a.txt|desktop:|all:|", "laptop: tablet:"},
 		{"sync|dir|", "laptop: desktop: tablet: :files"},

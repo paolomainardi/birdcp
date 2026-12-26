@@ -194,7 +194,7 @@ func targetCandidates(words []string, list []devices.Device) []string {
 		name, _, _ := strings.Cut(c, "\t")
 		return slices.Contains(used, name)
 	})
-	if isTarget(used[len(used)-1]) {
+	if slices.ContainsFunc(used, isTarget) {
 		return out
 	}
 	return append(out, completeFiles)

@@ -6,11 +6,15 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/paolomainardi/birdcp/internal/devices"
 	"github.com/paolomainardi/birdcp/internal/inbox"
@@ -86,8 +90,10 @@ func received(t *testing.T, dir string) string {
 
 func TestSplitTargets(t *testing.T) {
 	t.Chdir(t.TempDir())
-	if err := os.WriteFile("odd:", nil, 0o600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"odd:", "all:"} {
+		if err := os.WriteFile(name, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, tc := range []struct{ args, paths, names, problem string }{
 		{args: "a desktop:", paths: "a", names: "desktop"},
@@ -95,6 +101,8 @@ func TestSplitTargets(t *testing.T) {
 		{args: "./odd: desktop:", paths: "./odd:", names: "desktop"},
 		{args: "a odd: desktop:", problem: `"./odd:"`},
 		{args: "odd: desktop:", problem: `"./odd:"`},
+		{args: "a odd:", paths: "a", names: "odd"},
+		{args: "a all:", problem: `"./all:"`}, // as "birdcp *" writes it
 		{args: "desktop: laptop:", problem: "birdcp <file> desktop: laptop:"},
 		{args: "a desktop: :", problem: "name is missing"},
 		{args: "./odd:", problem: "the device is missing"},
@@ -201,6 +209,7 @@ func TestMistakeSendsNothing(t *testing.T) {
 		"a.txt desktop: laptop:":         "is this device",
 		"a.txt notes: desktop:":          `"./notes:"`,
 		"a.txt renamed: b.txt desktop:":  "after the files",
+		"a.txt typo: b.txt desktop:":     "after the files",
 		"a.txt all: b.txt desktop:":      "after the files",
 		"a.txt renamed:/tmp desktop:":    "chooses where files land",
 		"a.txt desktop: renamed:new.txt": "chooses where files land",
@@ -213,5 +222,40 @@ func TestMistakeSendsNothing(t *testing.T) {
 	}
 	if got := received(t, desktop); got != "" {
 		t.Errorf("sent %q", got)
+	}
+}
+
+// A device that goes away during a folder does not hold the next one.
+func TestDeviceGoesAwayDuringFolder(t *testing.T) {
+	setupTwo(t)
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.2", testPort))
+	if err != nil {
+		t.Skipf("no second loopback address: %v", err)
+	}
+	renamed := listen(t, "127.0.0.4")
+	// It makes the folder, and is gone afterwards.
+	srv := &http.Server{ReadHeaderTimeout: time.Second}
+	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		l.Close()
+		w.Header().Set("Connection", "close")
+		_, _ = w.Write([]byte(`{"name":"trip","dir":"~/inbox"}`))
+	})
+	go func() { _ = srv.Serve(l) }()
+	defer srv.Close()
+	if err := os.Mkdir("trip", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 200 {
+		if err := os.WriteFile(filepath.Join("trip", strconv.Itoa(i)), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	err = run(t.Context(), []string{"-r", "-port", testPort, "trip", "a.txt", "desktop:", "renamed:"}, &out, &out)
+	if !errors.Is(err, errFailed) || received(t, renamed) != "a.txt trip" {
+		t.Errorf("err = %v, received %q", err, received(t, renamed))
+	}
+	if n := strings.Count(out.String(), "is not running"); n != 1 || !strings.Contains(out.String(), "a.txt  not sent") {
+		t.Errorf("%d problems:\n%s", n, out.String())
 	}
 }

@@ -461,13 +461,21 @@ func sendAll(ctx context.Context, to target, paths []string, recursive bool, out
 		bar := errOut.Bar(name)
 		start := time.Now()
 		partial := false
-		sent, extra, err := sendOne(ctx, to.client, path, recursive, bar.Update, func(file string, err error) {
+		fileCtx, giveUp := context.WithCancel(ctx)
+		sent, extra, err := sendOne(fileCtx, to.client, path, recursive, bar.Update, func(file string, err error) {
 			bar.Clear()
 			failed, partial = true, true
-			unreachable = unreachable || to.giveUp && send.Unreachable(err)
+			if to.giveUp && send.Unreachable(err) {
+				unreachable = true
+				giveUp() // the other files of this folder would wait too
+			}
 			printError(errOut, fmt.Errorf("%s  %w", ui.Clean(filepath.Join(shownName(path), file)), err))
 		})
 		bar.Clear()
+		if fileCtx.Err() != nil {
+			err = nil // already printed
+		}
+		giveUp()
 		if ctx.Err() != nil {
 			return errors.New("stopped: copy the unfinished file again to continue it")
 		}
