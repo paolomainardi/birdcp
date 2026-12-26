@@ -134,6 +134,14 @@ func (c *Client) File(ctx context.Context, path string, progress Progress) (Sent
 	return c.put(ctx, f, filepath.Base(path), progress)
 }
 
+// Content sends an open file from its start, under the given name.
+func (c *Client) Content(ctx context.Context, f *os.File, name string, progress Progress) (Sent, error) {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return Sent{}, reason(err)
+	}
+	return c.put(ctx, f, name, progress)
+}
+
 // openFlags do not wait for the writer of a named pipe.
 const openFlags = os.O_RDONLY | syscall.O_NONBLOCK
 

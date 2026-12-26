@@ -161,9 +161,9 @@ const (
 // Bar starts a progress bar. The name is already padded.
 func (u *UI) Bar(name string) *Bar { return &Bar{u: u, name: name} }
 
-// Update redraws the bar. Quick transfers end before the first draw.
+// Update redraws the bar. A negative total is not known yet. Quick transfers end before the first draw.
 func (b *Bar) Update(stage string, done, total int64) {
-	if !b.u.Live || total <= 0 {
+	if !b.u.Live || total == 0 {
 		return
 	}
 	now := time.Now()
@@ -178,6 +178,9 @@ func (b *Bar) Update(stage string, done, total int64) {
 }
 
 func (b *Bar) line(done, total int64, elapsed time.Duration) string {
+	if total < 0 {
+		return fmt.Sprintf("%s %s  %s", b.u.Accent("↑"), b.name, b.u.Dim(b.stage+"  "+Size(done)))
+	}
 	done = min(done, total) // the file can grow while it is read
 	full := int(done * barWidth / total)
 	bar := b.u.Accent(strings.Repeat("━", full)) + b.u.Dim(strings.Repeat("─", barWidth-full))

@@ -12,6 +12,7 @@ birdcp <file>... <device>:       # files
 birdcp -r <folder> <device>:     # folders
 birdcp <file>... <device>: <device>:   # several devices
 birdcp <file>... all:            # every other device that is ready
+<command> | birdcp - <device>:<name>   # the output of a command, as a file
 ```
 
 The `:` marks the device and is required.
@@ -24,6 +25,8 @@ The `:` marks the device and is required.
 4. Check the exit code, then tell the user the device, the directory after `In`, and the new name when a line says `saved as`.
 
 With several devices, a wrong name sends nothing, and a device that fails does not stop the others. The last lines name the devices that miss something: send again only to those. Use `all:` only when the user wants the file on every device, and tell them which ones a `Skipped` line names. Skipped devices do not change the exit code.
+
+With a pipe, birdcp cannot see that the command before it failed, and sends what it got. When a partial file would mislead the user, write a file first and send it only if the command succeeded: `pg_dump db > db.sql && birdcp db.sql desktop:`.
 
 A device can be a full name, a part of a name that matches only one device, or a NetBird IP.
 
