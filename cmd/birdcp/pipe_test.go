@@ -14,8 +14,10 @@ import (
 
 func TestSplitPiped(t *testing.T) {
 	t.Chdir(t.TempDir())
-	if err := os.WriteFile("a.txt", nil, 0o600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"a.txt", "all:dump.sql"} {
+		if err := os.WriteFile(name, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, tc := range []struct{ args, names, file, problem string }{
 		{args: "- desktop:dump.sql", names: "desktop", file: "dump.sql"},
@@ -29,6 +31,7 @@ func TestSplitPiped(t *testing.T) {
 		{args: "- desktop:/tmp/x.sql", problem: "birdcp - desktop:x.sql"},
 		{args: "- desktop:..", problem: "birdcp - desktop:<name>"},
 		{args: "- a.txt desktop:x", problem: "sent alone"},
+		{args: "- all:dump.sql desktop:", problem: "also a file"}, // as "- *.sql desktop:" writes it
 		{args: "a.txt - desktop:", problem: "sent alone"},
 		{args: "- - desktop:x", problem: "sent alone"},
 	} {

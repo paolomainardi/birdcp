@@ -75,7 +75,7 @@ pg_dump db | birdcp - desktop:db.sql
 - When the command writes nothing, birdcp sends nothing and ends with `1`.
 
 > [!WARNING]
-> birdcp cannot see that the command before the pipe failed. If `pg_dump` stops halfway, the part it wrote is sent as `db.sql`. When that matters, make the file first: `pg_dump db > db.sql && birdcp db.sql desktop:`.
+> birdcp cannot see that the command before the pipe failed. If `pg_dump` stops halfway, the part it wrote is sent as `db.sql`. When that matters, make a new file first: `pg_dump db > new.sql && birdcp new.sql desktop:`.
 
 With `set -o pipefail`, the exit code tells you that the command failed, but the file is sent all the same.
 

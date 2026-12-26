@@ -29,8 +29,10 @@ func splitPiped(args []string) (names []string, file string, err error) {
 		switch {
 		case arg == pipedInput, !colon && exists(arg):
 			return nil, "", errOnlyInput
+		case exists(arg): // "*" can add it, and it must not become a device
+			return nil, "", fmt.Errorf("%q is also a file in this folder: run it again from another folder to use the device", arg)
 		case !colon:
-			return nil, "", fmt.Errorf("the device needs a \":\" and a file name: run `<command> | birdcp - %s:<name>`", arg)
+			return nil, "", fmt.Errorf("the device needs a \":\" and a file name: run `<command> | birdcp - %s:<name>`", ui.Clean(arg))
 		case device == "":
 			return nil, "", fmt.Errorf("the device name is missing before %q: run `birdcp devices` to list them", arg)
 		case name != "" && inbox.CheckName(name) != nil:
@@ -38,7 +40,7 @@ func splitPiped(args []string) (names []string, file string, err error) {
 			if inbox.CheckName(better) != nil {
 				better = "<name>"
 			}
-			return nil, "", fmt.Errorf("%q is not a plain file name, and the other device chooses the folder: run `<command> | birdcp - %s:%s`", name, device, better)
+			return nil, "", fmt.Errorf("%q is not a plain file name, and the other device chooses the folder: run `<command> | birdcp - %s:%s`", name, ui.Clean(device), better)
 		case name != "" && file != "" && name != file:
 			return nil, "", fmt.Errorf("every device gets the same file, so it cannot be both %q and %q: run `birdcp` once for each name", file, name)
 		}
@@ -51,7 +53,7 @@ func splitPiped(args []string) (names []string, file string, err error) {
 	case len(names) == 0:
 		return nil, "", errors.New("the device is missing: run `<command> | birdcp - <device>:<name>`")
 	case file == "":
-		return nil, "", fmt.Errorf("the file needs a name on the other device: run `<command> | birdcp - %s:<name>`", names[0])
+		return nil, "", fmt.Errorf("the file needs a name on the other device: run `<command> | birdcp - %s:<name>`", ui.Clean(names[0]))
 	}
 	return names, file, nil
 }

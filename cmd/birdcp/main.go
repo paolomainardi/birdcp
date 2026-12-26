@@ -484,6 +484,9 @@ func (p parcel) shown(path string) string {
 func (p parcel) send(ctx context.Context, client *send.Client, path string, progress send.Progress, problem send.Problem) (sent send.Sent, extra string, err error) {
 	if p.piped != nil {
 		sent, err = client.Content(ctx, p.piped, path, progress)
+		if errors.Is(err, send.ErrLost) { // there is no file to copy again
+			err = errors.New("the connection was lost: run the command again")
+		}
 		return sent, "", err
 	}
 	return sendOne(ctx, client, path, p.recursive, progress, problem)

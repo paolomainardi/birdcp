@@ -42,6 +42,9 @@ func Unreachable(err error) bool {
 	return errors.Is(err, errNotRunning) || errors.Is(err, errNoAnswer)
 }
 
+// ErrLost means the connection broke during a copy.
+var ErrLost = errors.New("the connection was lost: copy this file again to continue it")
+
 // Client sends files to one receiver.
 type Client struct {
 	base string
@@ -319,7 +322,7 @@ func (c *Client) do(req *http.Request) (receive.Reply, error) {
 func explainCopy(err error) error {
 	err = explain(err)
 	if lost(err) {
-		return errors.New("the connection was lost: copy this file again to continue it")
+		return ErrLost
 	}
 	if answer, ok := errors.AsType[*answerError](err); ok {
 		switch answer.code {
