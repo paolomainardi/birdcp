@@ -4,6 +4,10 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+### Added
+
+- `birdcp sync ignore <folder> <pattern>...` leaves files such as `node_modules` out of a synced folder, on every device.
+
 ## [0.5.0] - 2026-12-26
 
 ### Added

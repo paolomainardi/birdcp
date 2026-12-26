@@ -208,6 +208,8 @@ type runner struct {
 	child   *process
 	notYet  time.Time
 	missing map[string]bool
+	// ignoring is by the path of the folder.
+	ignoring map[string]ignoring
 }
 
 func (r *runner) step(ctx context.Context) error {
@@ -223,6 +225,7 @@ func (r *runner) step(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	r.ignore(ctx, st)
 	switch {
 	case want == nil:
 		r.stop()

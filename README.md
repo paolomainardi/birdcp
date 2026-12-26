@@ -115,6 +115,8 @@ From then on, a change on one device appears on the other within seconds. If a d
 > [!IMPORTANT]
 > In a folder you accept, the other device can change and delete files. Sync is not a backup.
 
+To leave out files such as `node_modules`, run `birdcp sync ignore ~/project node_modules` first.
+
 [More about sync](docs/sync.md): conflicts, deleted files and how to stop.
 
 ## Send with a right-click
