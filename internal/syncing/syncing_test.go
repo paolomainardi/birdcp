@@ -530,4 +530,20 @@ func TestTwoDevices(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(target, "a's $x.txt")); err != nil {
 		t.Fatalf("stopping removed the files: %v", err)
 	}
+	// A copy that is deleted after the stop, and synced again, is not a deletion.
+	if err := os.Remove(filepath.Join(target, "a's $x.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := b.Ask(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Accept(r, target, true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "synced again", func() bool { return status(a, b, "macbook").State == InSync })
+	for _, dir := range []string{notes, target} {
+		if !reads(filepath.Join(dir, "a's $x.txt"), "one")() {
+			t.Fatalf("syncing again deleted a file in %s", dir)
+		}
+	}
 }

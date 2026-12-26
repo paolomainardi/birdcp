@@ -4,6 +4,10 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+### Fixed
+
+- Files deleted after `birdcp sync stop` are no longer deleted on the other device when the folder syncs again.
+
 ### Added
 
 - `birdcp report.pdf desktop: laptop:` sends to several devices, and `all:` to every other device that is ready.
