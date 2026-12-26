@@ -98,10 +98,14 @@ func runSync(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		if args[0] == "list" {
 			return printSync(ctx, store, *opts.json, stdout)
 		}
+		command := "birdcp sync"
+		if *opts.oneWay {
+			command += " -one-way"
+		}
 		if device, ok := strings.CutSuffix(args[0], ":"); ok {
-			printError(ui.New(stderr), fmt.Errorf("the folder is missing: run `birdcp sync <folder> %s:`", device))
+			printError(ui.New(stderr), fmt.Errorf("the folder is missing: run `%s <folder> %s:`", command, device))
 		} else {
-			printError(ui.New(stderr), fmt.Errorf("the device is missing: run `birdcp sync %s <device>:`", args[0]))
+			printError(ui.New(stderr), fmt.Errorf("the device is missing: run `%s %s <device>:`", command, args[0]))
 		}
 		return errUsage
 	case 2:
@@ -657,6 +661,11 @@ func runSyncAccept(ctx context.Context, store *syncing.Store, args []string, std
 func acceptOne(ctx context.Context, store *syncing.Store, o offer, merge, terminal bool, out *ui.UI, in *bufio.Reader) error {
 	if free, err := syncing.FreeSpace(o.target); err == nil && o.Size > free {
 		return fmt.Errorf("it needs %s and the disk has %s free", ui.Size(o.Size), ui.Size(free))
+	}
+	if o.OneWay {
+		if err := store.CheckOneWay(); err != nil {
+			return err
+		}
 	}
 	f, err := store.Accept(o.Request, o.target, merge)
 	if errors.Is(err, syncing.ErrHasFiles) {

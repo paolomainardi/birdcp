@@ -84,6 +84,7 @@ func TestSyncMistakes(t *testing.T) {
 		"the device is missing":            {"notes"},
 		"none of your devices is \"gone\"": {"list", "gone:"}, // a folder called "list"
 		"the folder is missing":            {"desktop:"},
+		"sync -one-way notes <device>:":    {"-one-way", "notes"},
 		"none of your devices is \"nope\"": {"notes", "nope:"},
 		"is not in sync":                   {"stop", "notes"},
 		"no request is called":             {"decline", "notes"},
