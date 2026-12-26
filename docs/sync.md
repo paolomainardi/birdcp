@@ -26,6 +26,7 @@ The kept files are in the hidden `.stversions` folder, inside the synced one. Sy
 - **A device is off.** It catches up when it is back.
 - **A folder is not there**, for example because its disk is not connected. The sync of that folder stops, and nothing is deleted on the other device.
 - **Two names differ only in upper and lower case.** `Notes.txt` and `notes.txt` cannot both exist on a Mac. Rename one.
+- **macOS asks for access.** The first time you sync a folder in Documents, Desktop or Downloads, your Mac asks whether to allow it. If you refused, allow it in System Settings, under Privacy & Security > Files and Folders.
 - **It stays on `connecting`.** The NetBird policy must allow TCP port `44145`. See [Set up NetBird](netbird.md#1-let-the-devices-reach-each-other).
 
 ## Three or more devices

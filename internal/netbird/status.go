@@ -37,7 +37,7 @@ type Peer struct {
 var (
 	// ErrNotConnected means the NetBird client is not connected.
 	ErrNotConnected = errors.New("NetBird is not connected: run `netbird up`")
-	errNotInstalled = errors.New("the netbird command is not installed or not in PATH")
+	errNotInstalled = errors.New("the netbird command is not installed or not in PATH: see https://docs.netbird.io/get-started/install")
 )
 
 // Installed checks that there is a netbird command.

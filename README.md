@@ -62,7 +62,8 @@ birdcp service install   # receives files in the background
 **3. Send something:**
 
 ```sh
-birdcp devices             # shows which devices are ready
+birdcp status              # says whether this device is ready
+birdcp devices             # shows the others
 birdcp photo.png desktop:
 ```
 

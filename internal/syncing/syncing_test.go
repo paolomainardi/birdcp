@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -295,6 +296,46 @@ func TestRenderLeavesOutUnknownDevices(t *testing.T) {
 	}
 	if s.render(st, nil, local, 44145) != nil {
 		t.Error("Syncthing runs with nothing to sync")
+	}
+}
+
+// TestProblemsNameTheFile has the answers of Syncthing 2.2 on a Mac, where two names that differ only in case cannot both exist.
+func TestProblemsNameTheFile(t *testing.T) {
+	root, err := os.MkdirTemp("/tmp", "bcp") // short, for the path of the socket
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(root) })
+	s := &Store{root}
+	if err := os.Mkdir(s.home(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(func(st *State) error {
+		st.Folders = []Folder{{ID: "notes", Path: "/h/notes", Peers: []Peer{{"desktop", idB}}}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("unix", s.socket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, map[string]string{
+			"/rest/system/connections": `{"connections":{"` + idB + `":{"connected":true}}}`,
+			"/rest/db/status":          `{"state":"idle","error":"","globalFiles":2,"globalBytes":4,"needBytes":2,"needTotalItems":1,"pullErrors":1}`,
+			"/rest/db/completion":      `{"remoteState":"valid","needBytes":0,"needItems":0,"needDeletes":0}`,
+			"/rest/folder/errors":      `{"folder":"notes","page":1,"perpage":65536,"errors":[{"path":"Case.txt","error":"syncing: finishing: checking existing file: remote \"Case.txt\" uses different upper or lowercase characters than local \"case.txt\"; change the casing on either side to match the other"}]}`,
+		}[r.URL.Path])
+	})}
+	go func() { _ = srv.Serve(l) }()
+	defer srv.Close()
+	rows, _, err := s.Status(t.Context(), nil, nil)
+	if err != nil || len(rows) != 1 || rows[0].State != Problem || len(rows[0].Problems) != 1 {
+		t.Fatalf("%+v, %v", rows, err)
+	}
+	if p := rows[0].Problems[0]; p.File != "Case.txt" || !strings.Contains(p.Reason, "rename one of them") {
+		t.Errorf("problem: %+v", p)
 	}
 }
 

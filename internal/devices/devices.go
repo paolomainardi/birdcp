@@ -38,6 +38,9 @@ type Snapshot struct {
 // ErrNoSnapshot means `birdcp login` has not run on this device.
 var ErrNoSnapshot = errors.New("no device list yet: run `birdcp login`")
 
+// ErrNoManagement means NetBird cannot learn that a device was removed.
+var ErrNoManagement = errors.New("NetBird has lost its management server: run `netbird status` to see why")
+
 // DefaultPath is where the snapshot is stored.
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()
@@ -124,12 +127,12 @@ func (s *Snapshot) Find(name string) []Device {
 // Verify checks that a device from the snapshot is the same device the live
 // NetBird status reports at that address, on the same network.
 func (s *Snapshot) Verify(st *netbird.Status, d Device) error {
-	if !sameURL(st.Management.URL, s.ManagementURL) {
+	if !s.SameNetwork(st) {
 		return fmt.Errorf("this device is now on another NetBird network (%s): run `birdcp login`", st.Management.URL)
 	}
 	// Without it, the client does not learn that a device was removed.
 	if !st.Management.Connected {
-		return errors.New("NetBird has lost its management server: check `netbird status`")
+		return ErrNoManagement
 	}
 	p, ok := st.Peer(d.IP)
 	if !ok {
@@ -139,6 +142,11 @@ func (s *Snapshot) Verify(st *netbird.Status, d Device) error {
 		return fmt.Errorf("%s is now %q in NetBird: run `birdcp login`", d.IP, p.Label())
 	}
 	return nil
+}
+
+// SameNetwork reports whether NetBird is on the network of the snapshot.
+func (s *Snapshot) SameNetwork(st *netbird.Status) bool {
+	return sameURL(st.Management.URL, s.ManagementURL)
 }
 
 func sameURL(a, b string) bool {
