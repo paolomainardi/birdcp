@@ -75,8 +75,8 @@ func runClip(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	}
 	out.Warn(what + " saved as a file on " + out.Bold(d.Name) + ": " + ui.Clean(reply.Reason) + size)
 	out.Line(out.Dim("In "), ui.Clean(reply.Dir+"/"+reply.Name))
-	if reply.Install != "" {
-		out.Hint("on " + d.Name + ", run `" + ui.Clean(reply.Install) + "`")
+	if clipboard.IsInstall(reply.Install) {
+		out.Hint("on " + d.Name + ", run `" + reply.Install + "`")
 	}
 	return nil
 }

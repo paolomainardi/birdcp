@@ -101,15 +101,25 @@ func onDisplay(ctx context.Context, service bool, use func(display) error) error
 	return ErrNoSession
 }
 
+var installers = [][2]string{
+	{"pacman", "pacman -S"}, {"apt", "apt install"}, {"dnf", "dnf install"}, {"zypper", "zypper install"}, {"apk", "apk add"},
+}
+
 func howToInstall(name string) string {
-	for _, m := range [][2]string{
-		{"pacman", "pacman -S"}, {"apt", "apt install"}, {"dnf", "dnf install"}, {"zypper", "zypper install"}, {"apk", "apk add"},
-	} {
+	for _, m := range installers {
 		if _, err := exec.LookPath(m[0]); err == nil {
 			return "sudo " + m[1] + " " + name
 		}
 	}
 	return ""
+}
+
+// IsInstall reports whether a command from another device is one that birdcp
+// suggests. The user is going to run it.
+func IsInstall(command string) bool {
+	return slices.ContainsFunc(installers, func(m [2]string) bool {
+		return command == "sudo "+m[1]+" wl-clipboard" || command == "sudo "+m[1]+" xclip"
+	})
 }
 
 func (d display) run(ctx context.Context, c call, name string, args ...string) ([]byte, error) {
@@ -121,8 +131,10 @@ func (d display) run(ctx context.Context, c call, name string, args ...string) (
 	return out, err
 }
 
-// textTypes are the names of text, the ones that are always UTF-8 first.
-var textTypes = []string{"text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING"}
+// textTypes are the names of UTF-8 text. The STRING of X11 is Latin-1.
+var textTypes = []string{"text/plain;charset=utf-8", "UTF8_STRING", "text/plain"}
+
+const secretType = "x-kde-passwordManagerHint"
 
 func (d display) read(ctx context.Context) (Content, error) {
 	get := func(kind string) ([]byte, error) {
@@ -146,7 +158,7 @@ func (d display) read(ctx context.Context) (Content, error) {
 	has := func(kind string) bool { return slices.Contains(types, kind) }
 	kind, name := Text, ""
 	switch i := slices.IndexFunc(textTypes, has); {
-	case has("x-kde-passwordManagerHint"):
+	case has(secretType):
 		return Content{}, ErrSecret
 	case has("text/uri-list") && !has(PNG):
 		return Content{}, ErrFile
@@ -159,7 +171,17 @@ func (d display) read(ctx context.Context) (Content, error) {
 		return Content{}, ErrOther
 	}
 	data, err := get(name)
-	return Content{kind, data}, err
+	if err != nil {
+		return Content{}, err
+	}
+	// A password can have replaced the content after the first look.
+	if out, err = list(); err != nil {
+		return Content{}, err
+	}
+	if slices.Contains(strings.Fields(string(out)), secretType) {
+		return Content{}, ErrSecret
+	}
+	return Content{kind, data}, nil
 }
 
 // write starts a tool that stays in the background, because on Linux the

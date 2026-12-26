@@ -177,36 +177,53 @@ func TestUnavailable(t *testing.T) {
 }
 
 func TestMac(t *testing.T) {
-	dir := fakes(t, map[string]string{
-		"osascript": `for path; do :; done; echo "$path" > $T/path
+	dir := fakes(t, map[string]string{"osascript": `echo "$6" > $T/path
 case "$4" in
-*setDataForType*) /bin/cat "$path" > $T/content ;;
-*) [ $WHAT = image ] && printf '\211PNG\r\n\032\nimage' > "$path"; echo $WHAT ;;
-esac`,
-		"pbpaste": `printf "text $LC_ALL"`,
-		"pbcopy":  `/bin/cat > $T/content; echo $LC_ALL >> $T/content`,
-	})
+*setDataForType*) /bin/cat "$6" > $T/content; echo "$7" > $T/kind ;;
+*) case $WHAT in
+	image) printf '\211PNG\r\n\032\nimage' > "$6" ;;
+	text) printf 'caffè\n' > "$6" ;;
+	esac
+	echo $WHAT ;;
+esac`})
 	for what, want := range map[string]struct {
 		data string
 		err  error
 	}{
-		"text": {"text en_US.UTF-8", nil}, "image": {png, nil}, "empty": {"", ErrEmpty}, "secret": {"", ErrSecret}, "file": {"", ErrFile}, "other": {"", ErrOther},
+		"text": {"caffè\n", nil}, "image": {png, nil}, "empty": {"", ErrEmpty}, "secret": {"", ErrSecret}, "file": {"", ErrFile}, "other": {"", ErrOther},
 	} {
 		t.Setenv("WHAT", what)
 		if c, err := read(t.Context(), "darwin"); !errors.Is(err, want.err) || string(c.Data) != want.data {
 			t.Errorf("%s: %q, %v", what, c.Data, err)
 		}
 	}
-	for want, c := range map[string]Content{png: {PNG, []byte(png)}, "caffèen_US.UTF-8\n": {Text, []byte("caffè")}} {
+	for kind, c := range map[string]Content{"image": {PNG, []byte(png)}, "text": {Text, []byte("caffè")}} {
 		if err := write(t.Context(), "darwin", c); err != nil {
 			t.Fatal(err)
 		}
-		if got := written(t, dir, "content"); got != want {
-			t.Errorf("content %q, want %q", got, want)
+		if got := written(t, dir, "content") + written(t, dir, "kind"); got != string(c.Data)+kind+"\n" {
+			t.Errorf("%s: %q", kind, got)
 		}
 	}
 	if _, err := os.Stat(filepath.Dir(strings.TrimSpace(written(t, dir, "path")))); err == nil {
-		t.Error("the image is still on the disk")
+		t.Error("the content is still on the disk")
+	}
+}
+
+func TestPasswordCopiedDuringTheRead(t *testing.T) {
+	fakes(t, map[string]string{"wl-copy": "", "wl-paste": `[ "$1" = --list-types ] || { echo password; echo > $T/secret; exit; }
+echo text/plain; [ ! -e $T/secret ] || echo x-kde-passwordManagerHint`})
+	t.Setenv("WAYLAND_DISPLAY", "wayland-1")
+	if c, err := read(t.Context(), "linux"); !errors.Is(err, ErrSecret) || c.Data != nil {
+		t.Fatalf("got %q, %v", c.Data, err)
+	}
+}
+
+func TestIsInstall(t *testing.T) {
+	for command, want := range map[string]bool{"sudo apt install xclip": true, "sudo apt install xclip; reboot": false, "sudo rm x": false, "": false} {
+		if IsInstall(command) != want {
+			t.Errorf("%q: not %v", command, want)
+		}
 	}
 }
 
