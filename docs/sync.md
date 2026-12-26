@@ -13,6 +13,9 @@
 | `birdcp sync ignore <folder> [pattern]...` | [Leaves files out](#leave-files-out), or shows what is left out |
 | `birdcp sync restore [file]`               | [Brings back an old version](#bring-back-an-old-version) of a file |
 | `birdcp sync stop <folder>`                | Stops the sync. The files stay on both devices                  |
+| `birdcp sync pause [folder]`               | [Stops for a while](#pause-it-or-slow-it-down), one folder or all of them |
+| `birdcp sync resume [folder]`              | Goes on after a pause                                           |
+| `birdcp sync limit [<speed>\|off]`         | Shows, sets or removes a speed limit                            |
 
 ## What happens to your files
 
@@ -84,6 +87,24 @@ Good to know:
 - **On a Mac**, upper and lower case are the same in a pattern. On Linux they are not.
 - **A device with an older birdcp** does not follow the patterns. The devices that do neither send it these files nor take them, but two older devices still exchange them. Update birdcp and run `birdcp service install` there.
 - **If you wrote a `.stignore` for Syncthing**, its lines stay and still count, on that device only. birdcp adds its own in a marked block at the top.
+
+## Pause it or slow it down
+
+On a phone hotspot, pause the sync, or limit its speed:
+
+```sh
+birdcp sync pause            # all folders
+birdcp sync pause ~/photos   # only this one
+birdcp sync resume           # goes on with all folders
+birdcp sync limit 5MB        # at most 5 MB per second
+birdcp sync limit off
+```
+
+- **A pause** lasts until you resume, also after a restart. Changes wait on both devices, and the other device shows `paused on macbook`. Resume on the device that paused.
+- **Without a folder**, `pause` and `resume` change each folder you have now. A folder you add later is not paused.
+- **The limit** is in bytes per second, from `10kB`. This device sends at most that much in total, and receives at most the same. It does not slow down `birdcp <file> <device>:`.
+
+`birdcp sync list` shows both.
 
 ## If something is wrong
 

@@ -92,11 +92,12 @@ func candidates(args []string, list func() []devices.Device) []string {
 			return []string{
 				"list\tshow the folders in sync, and the requests", "accept\taccept a request", "decline\trefuse a request",
 				"conflicts\tlist the files that both devices changed", "resolve\tchoose what stays of a conflict",
-				"ignore\tleave files out of a folder", "restore\tbring back an old version of a file", "stop\tstop syncing a folder, and keep the files", completeFiles,
+				"ignore\tleave files out of a folder", "restore\tbring back an old version of a file", "stop\tstop syncing a folder, and keep the files",
+				"pause\tstop for a while, one folder or all", "resume\tgo on after a pause", "limit\tlimit the speed of sync", completeFiles,
 			}
 		}
 		syncCommand = "sync"
-		if len(words) > 1 && slices.Contains([]string{"list", "accept", "decline", "conflicts", "resolve", "ignore", "restore", "stop"}, words[1]) {
+		if len(words) > 1 && slices.Contains([]string{"list", "accept", "decline", "conflicts", "resolve", "ignore", "restore", "stop", "pause", "resume", "limit"}, words[1]) {
 			syncCommand, words = words[1], words[1:]
 		}
 		switch syncCommand {
@@ -247,7 +248,8 @@ func deviceCandidates(list []devices.Device, end string) []string {
 	return out
 }
 
-// syncCandidates offers the folders to stop, or the requests to answer.
+// syncCandidates offers the folders to stop, pause or resume, or the requests
+// to answer.
 func syncCandidates(command string) []string {
 	store, err := syncing.DefaultStore()
 	if err != nil {
@@ -272,9 +274,14 @@ func syncCandidates(command string) []string {
 	if command == "resolve" {
 		return completeConflicts(st)
 	}
-	if command != "accept" && command != "decline" {
+	switch command {
+	case "limit":
+		return []string{"off\tremove the limit", "1MB\t1 MB per second", "5MB\t5 MB per second"}
+	case "stop", "pause", "resume", "conflicts", "ignore":
 		for _, f := range st.Folders {
-			out = append(out, f.Path+"\tin sync with "+f.Peers[0].Device)
+			if command != "pause" && command != "resume" || f.Paused == (command == "resume") {
+				out = append(out, f.Path+"\tin sync with "+f.Peers[0].Device)
+			}
 		}
 		return out
 	}

@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"syscall"
 	"time"
 )
 
@@ -184,24 +183,16 @@ func (s *Store) Stop(ctx context.Context, id, device string) error {
 	if f, ok := st.Folder(id); ok {
 		want = len(f.Peers) + 1
 	}
-	api := s.api(st.Identity.APIKey)
-	defer api.http.CloseIdleConnections()
-	for end := time.Now().Add(stopNoticed); ; {
+	known, err := s.noticed(ctx, func(a *api) (bool, error) {
 		var folders []folderXML
-		if err := api.get(ctx, "/rest/config/folders", nil, &folders); errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, fs.ErrNotExist) {
-			return nil // Syncthing does not run
-		} else if err != nil {
-			folders = []folderXML{{ID: id}} // not known: ask again
-		}
+		err := a.get(ctx, "/rest/config/folders", nil, &folders)
 		i := slices.IndexFunc(folders, func(f folderXML) bool { return f.ID == id })
-		if ctx.Err() == nil && (i < 0 || len(folders[i].Devices) > 0 && len(folders[i].Devices) <= want) {
-			return nil
-		}
-		if time.Now().After(end) || ctx.Err() != nil {
-			return errors.New("the folder can still sync for a moment, do not delete files yet: run `birdcp service install` to be sure")
-		}
-		time.Sleep(200 * time.Millisecond)
+		return i < 0 || len(folders[i].Devices) > 0 && len(folders[i].Devices) <= want, err
+	})
+	if err == nil && !known {
+		err = errors.New("the folder can still sync for a moment, do not delete files yet: run `birdcp service install` to be sure")
 	}
+	return err
 }
 
 const stopNoticed = 15 * time.Second
