@@ -73,13 +73,27 @@ jobs:
           "$RUNNER_TEMP/birdcp" service uninstall
           if running; then echo "still running" && exit 1; fi
           if "$RUNNER_TEMP/birdcp" service uninstall; then echo "removed twice" && exit 1; fi
+      - name: Make the app for the notifications
+        run: |
+          export PATH="$RUNNER_TEMP:$PATH"
+          "$RUNNER_TEMP/birdcp" service install
+          app="$HOME/Library/Application Support/birdcp/birdcp.app"
+          codesign --verify --strict "$app"
+          plutil -lint "$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = io.github.paolomainardi.birdcp.notifications
+          # The same version is not made again: macOS could ask for the permission.
+          before=$(stat -f %i "$app")
+          "$RUNNER_TEMP/birdcp" service install
+          test "$(stat -f %i "$app")" = "$before"
+          "$RUNNER_TEMP/birdcp" service uninstall
+          test ! -e "$app"
       - name: Send from the Finder quick action
         run: |
           # Stand-ins for the desktop: this one records what birdcp shows.
           printf '#!/bin/sh\nprintf "%%s\\n" "$@" >> "%s"\n' "$RUNNER_TEMP/shown" > "$RUNNER_TEMP/osascript"
           chmod +x "$RUNNER_TEMP/osascript"
           export PATH="$RUNNER_TEMP:$PATH"
-          "$RUNNER_TEMP/birdcp" service install
+          "$RUNNER_TEMP/birdcp" service install -no-notify
           action="$HOME/Library/Services/Send with birdcp.workflow"
           plutil -lint "$action/Contents/Info.plist" "$action/Contents/document.wflow"
           echo hello > "$RUNNER_TEMP/a file.txt"

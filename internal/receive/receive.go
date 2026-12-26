@@ -49,8 +49,9 @@ type Server struct {
 	Dir string
 	// Authorize returns the user's device at an address, or an error.
 	Authorize func(context.Context, netip.Addr) (devices.Device, error)
-	// Received is called for each stored file and each new folder. It may be nil.
-	Received func(from devices.Device, name string)
+	// Received is called for each file, and once for each folder when it is
+	// complete. It may be nil.
+	Received func(Arrival)
 	Log      *slog.Logger
 	// MaxSize is the largest accepted file in bytes. Zero means no limit.
 	MaxSize int64
@@ -63,10 +64,17 @@ type Server struct {
 // Handler returns the HTTP handler of the receiver.
 func (s *Server) Handler() http.Handler {
 	slots := make(chan struct{}, maxTransfers)
+	arriving := newFolders(s.Received)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/dirs/{path...}", func(w http.ResponseWriter, r *http.Request) {
 		if from, ok := s.authorize(w, r); ok {
-			s.mkdir(w, r, from)
+			s.mkdir(w, r, from, arriving)
+		}
+	})
+	mux.HandleFunc("POST /v1/complete/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if from, ok := s.authorize(w, r); ok {
+			arriving.finish(from, r.PathValue("name"))
+			writeReply(w, http.StatusOK, Reply{})
 		}
 	})
 	mux.HandleFunc("GET /v1/partial", func(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +101,7 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "too many transfers at once, try again", http.StatusServiceUnavailable)
 			return
 		}
-		s.store(w, r, from)
+		s.store(w, r, from, arriving)
 	})
 	if s.Sync != nil {
 		mux.HandleFunc("POST /v1/sync", func(w http.ResponseWriter, r *http.Request) {
@@ -173,7 +181,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) (devices.Devi
 
 // mkdir creates a directory. A top-level one always gets a new name, so a
 // folder is never mixed with one that is already in the inbox.
-func (s *Server) mkdir(w http.ResponseWriter, r *http.Request, from devices.Device) {
+func (s *Server) mkdir(w http.ResponseWriter, r *http.Request, from devices.Device, arriving *folders) {
 	saved, err := s.Inbox.Mkdir(r.PathValue("path"))
 	switch {
 	case errors.Is(err, inbox.ErrBadName):
@@ -184,9 +192,8 @@ func (s *Server) mkdir(w http.ResponseWriter, r *http.Request, from devices.Devi
 		http.Error(w, "the receiver could not create the folder", http.StatusInternalServerError)
 		return
 	}
-	if s.Received != nil && !strings.Contains(saved, "/") {
-		s.Received(from, saved+"/")
-	}
+	name, _ := top(saved)
+	arriving.start(from, name)(0, true)
 	s.reply(w, saved)
 }
 
@@ -202,8 +209,14 @@ func writeJSON(w http.ResponseWriter, status int, reply any) {
 	_ = json.MarshalWrite(w, reply)
 }
 
-func (s *Server) store(w http.ResponseWriter, r *http.Request, from devices.Device) {
+func (s *Server) store(w http.ResponseWriter, r *http.Request, from devices.Device, arriving *folders) {
 	name := r.PathValue("path")
+	folder, inFolder := top(name)
+	stored := 0
+	if inFolder {
+		end := arriving.start(from, folder)
+		defer func() { end(stored, stored > 0) }()
+	}
 	if r.ContentLength < 0 {
 		http.Error(w, "the file size is missing", http.StatusLengthRequired)
 		return
@@ -242,9 +255,10 @@ func (s *Server) store(w http.ResponseWriter, r *http.Request, from devices.Devi
 		return
 	}
 	s.Log.Info("received a file", "from", from.Name, "file", saved, "bytes", size)
-	// The files of a folder are announced once, when the folder is created.
-	if s.Received != nil && !strings.Contains(saved, "/") {
-		s.Received(from, saved)
+	stored = 1
+	// The files of a folder are announced together, when it is complete.
+	if s.Received != nil && !inFolder {
+		s.Received(Arrival{From: from, Name: saved})
 	}
 	s.reply(w, saved)
 }

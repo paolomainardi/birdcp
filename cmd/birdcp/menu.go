@@ -59,7 +59,7 @@ func setUpMenu(ctx context.Context, u *ui.UI, off bool) {
 // macOS would show a second message about its own shell script.
 func runMenuSend(ctx context.Context, paths []string) {
 	if err := menuSend(ctx, paths); err != nil {
-		notify.Send(context.WithoutCancel(ctx), "birdcp could not send", strings.ReplaceAll(err.Error(), "`", ""))
+		notify.Send(context.WithoutCancel(ctx), notify.Note{Title: "birdcp could not send", Message: strings.ReplaceAll(err.Error(), "`", "")})
 	}
 }
 
@@ -89,7 +89,7 @@ func menuSend(ctx context.Context, paths []string) error {
 		return err
 	}
 	// A short copy needs only the notification at the end.
-	slow := time.AfterFunc(3*time.Second, func() { notify.Send(ctx, "Sending to "+name, what) })
+	slow := time.AfterFunc(3*time.Second, func() { notify.Send(ctx, notify.Note{Title: "Sending to " + name, Message: what}) })
 	defer slow.Stop()
 	var errs []error
 	for _, path := range paths {
@@ -112,7 +112,7 @@ func menuSend(ctx context.Context, paths []string) error {
 		return fmt.Errorf("%w (and %s)", errs[0], count(len(errs)-1, "other problem"))
 	}
 	slow.Stop()
-	notify.Send(ctx, "Sent to "+name, what)
+	notify.Send(ctx, notify.Note{Title: "Sent to " + name, Message: what})
 	return nil
 }
 

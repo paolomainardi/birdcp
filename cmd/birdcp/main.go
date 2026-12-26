@@ -642,8 +642,8 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 	defer in.Close()
 	srv := &receive.Server{Inbox: in, Dir: shortDir(*opts.inbox), Log: log, MaxSize: *opts.maxSize, Authorize: authorize}
 	if !*opts.noNotify {
-		srv.Received = func(from devices.Device, name string) {
-			go notify.Send(context.WithoutCancel(ctx), "File from "+from.Name, name)
+		srv.Received = func(a receive.Arrival) {
+			go notify.Send(context.WithoutCancel(ctx), arrivalNote(a, *opts.inbox))
 		}
 	}
 	if srv.Sync, err = syncing.DefaultStore(); err != nil {
@@ -651,7 +651,7 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	if !*opts.noNotify {
 		srv.Asked = func(r syncing.Request) {
-			go notify.Send(context.WithoutCancel(ctx), r.From.Device+" wants to sync "+r.Name, "Run: birdcp sync accept")
+			go notify.Send(context.WithoutCancel(ctx), notify.Note{Title: r.From.Device + " wants to sync " + r.Name, Message: "Run: birdcp sync accept"})
 		}
 	}
 	if path, err := update.DefaultPath(); err == nil {
@@ -662,6 +662,17 @@ func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
 		}
 	}
 	return serve(ctx, srv, *opts.port, *opts.inbox, log)
+}
+
+func arrivalNote(a receive.Arrival, dir string) notify.Note {
+	n := notify.Note{Title: "File from " + a.From.Name, Message: a.Name}
+	if a.Folder {
+		n.Title, n.Message = "Folder from "+a.From.Name, a.Name+", "+count(a.Files, "file")
+	}
+	if dir, err := absPath(dir); err == nil {
+		n.Path = filepath.Join(dir, a.Name)
+	}
+	return n
 }
 
 // shortDir writes the home directory as "~".
@@ -864,6 +875,19 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		u.OK("Receiving in the background")
 		u.Line(u.Dim("  Files     "), dir)
 		u.Line(u.Dim("  Service   "), path)
+		// Without the app, notifications still work, with another name.
+		if *opts.noNotify {
+			err = notify.UninstallApp()
+		} else {
+			err = notify.InstallApp(ctx)
+		}
+		if err != nil {
+			problem, hint, ok := splitHint(err)
+			u.Warn(problem)
+			if ok {
+				u.Hint(hint)
+			}
+		}
 		setUpMenu(ctx, u, *noMenu)
 		if devicesPath, err := devices.DefaultPath(); err == nil {
 			if _, err := devices.Load(devicesPath); err != nil {
@@ -878,6 +902,10 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		}
 		u := ui.New(stdout)
 		setUpMenu(ctx, u, true)
+		// Before the service: when this fails, uninstall can run again.
+		if err := notify.UninstallApp(); err != nil {
+			return err
+		}
 		if err := service.Uninstall(ctx); err != nil {
 			return err
 		}

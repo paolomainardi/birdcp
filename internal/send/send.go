@@ -272,6 +272,15 @@ func (c *Client) mkdir(ctx context.Context, target string) (receive.Reply, error
 	return c.do(req)
 }
 
+// complete tells the receiver that a folder has everything. Older ones do not
+// know it, and nothing depends on it.
+func (c *Client) complete(ctx context.Context, name string) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/v1/complete/"+url.PathEscape(name), http.NoBody)
+	if err == nil {
+		_, _ = c.do(req)
+	}
+}
+
 // escape keeps the "/" between names and escapes everything else.
 func escape(target string) string {
 	parts := strings.Split(target, "/")
