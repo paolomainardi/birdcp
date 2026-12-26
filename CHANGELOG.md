@@ -4,6 +4,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
 ### Changed
 
 - On macOS, notifications have the name and the icon of birdcp, and a click shows the file in Finder. macOS asks once to allow them, after `birdcp service install`.
@@ -75,7 +77,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 - `birdcp completion` prints the completion script for bash, fish and zsh.
 - `birdcp skill` prints a skill that teaches AI coding agents to use birdcp, and `birdcp skill install` installs it.
 
-[Unreleased]: https://github.com/paolomainardi/birdcp/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/paolomainardi/birdcp/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/paolomainardi/birdcp/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/paolomainardi/birdcp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/paolomainardi/birdcp/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/paolomainardi/birdcp/compare/v0.1.2...v0.1.3
