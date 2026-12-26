@@ -60,15 +60,15 @@ type Status struct {
 
 // Scan makes Syncthing look at a folder now, and waits for it. Without it, a
 // change of the last second can be missing from the status.
-func (s *Store) Scan(ctx context.Context, id string) {
+func (s *Store) Scan(ctx context.Context, id string) error {
 	st, err := s.Load()
 	if err != nil {
-		return
+		return err
 	}
 	api := s.api(st.Identity.APIKey)
 	defer api.http.CloseIdleConnections()
 	api.http.Timeout = 0 // as long as the folder needs
-	_ = api.do(ctx, http.MethodPost, "/rest/db/scan", url.Values{"folder": {id}}, nil, nil)
+	return api.do(ctx, http.MethodPost, "/rest/db/scan", url.Values{"folder": {id}}, nil, nil)
 }
 
 // AskDevice asks a device where a folder stands there.

@@ -172,6 +172,13 @@ func (e *Engine) Run(ctx context.Context, addr netip.Addr) {
 		return
 	}
 	defer unlock()
+	// A Syncthing can be left when birdcp itself was killed. It has to end also
+	// when there is nothing to sync any more.
+	if st, err := e.Store.Load(); err == nil {
+		api := e.Store.api(st.Identity.APIKey)
+		_ = api.do(ctx, http.MethodPost, "/rest/system/shutdown", nil, nil, nil)
+		api.http.CloseIdleConnections()
+	}
 	r := &runner{Engine: e, addr: addr, missing: map[string]bool{}}
 	defer r.stop()
 	tick := time.NewTicker(lookEvery)
@@ -319,8 +326,6 @@ func (e *Engine) start(ctx context.Context, config *configXML) (*process, error)
 	if err := devices.WriteFile(e.Store.config(), data); err != nil {
 		return nil, err
 	}
-	// One can be left when birdcp itself was killed.
-	_ = e.Store.api(config.GUI.APIKey).do(ctx, http.MethodPost, "/rest/system/shutdown", nil, nil, nil)
 	cmd := command(context.WithoutCancel(ctx), path, "serve", "--home="+e.Store.home(),
 		"--no-browser", "--no-upgrade", "--no-restart",
 		"--log-file="+filepath.Join(e.Store.home(), "syncthing.log"), "--log-max-size=1000000", "--log-max-old-files=1")

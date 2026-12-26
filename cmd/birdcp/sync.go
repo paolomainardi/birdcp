@@ -223,8 +223,7 @@ func followSync(ctx context.Context, store *syncing.Store, id, device string, er
 	}
 	defer func() { spin(""); bar.Clear() }()
 	ask := newAsker()
-	spin("Looking for changes")
-	store.Scan(ctx, id)
+	scanned := false
 	for {
 		rows, problem, err := store.Status(ctx, ask.state, func(s syncing.Status) bool { return s.ID == id && s.Device == device })
 		if err != nil || problem != nil || ctx.Err() != nil {
@@ -235,6 +234,14 @@ func followSync(ctx context.Context, store *syncing.Store, id, device string, er
 		}
 		row = rows[0]
 		again := time.Second
+		if row.State == syncing.InSync && !scanned {
+			// Look once more: a change of the last second may not be known yet.
+			spin("Looking for changes")
+			if scanned = store.Scan(ctx, id) == nil; scanned {
+				continue
+			}
+			row.State = syncing.Starting
+		}
 		switch row.State {
 		case syncing.InSync, syncing.NotShared, syncing.Problem:
 			return row, nil, nil

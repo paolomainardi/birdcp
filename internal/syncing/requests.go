@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"time"
 )
 
@@ -103,6 +104,9 @@ func (s *Store) Accept(r Request, dir string, merge bool) (Folder, error) {
 		r = st.Requests[i]
 		if f, ok := st.Folder(r.ID); ok {
 			// One more device for a folder that is here: it gets all its files.
+			if _, err := os.Stat(filepath.Join(f.Path, marker)); err != nil {
+				return fmt.Errorf("%s is not there now: bring it back first", f.Path)
+			}
 			if err := checkEmpty(f.Path, merge); err != nil {
 				return err
 			}
@@ -184,11 +188,13 @@ func (s *Store) Stop(ctx context.Context, id, device string) error {
 	defer api.http.CloseIdleConnections()
 	for end := time.Now().Add(stopNoticed); ; {
 		var folders []folderXML
-		if err := api.get(ctx, "/rest/config/folders", nil, &folders); err != nil && ctx.Err() == nil {
+		if err := api.get(ctx, "/rest/config/folders", nil, &folders); errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, fs.ErrNotExist) {
 			return nil // Syncthing does not run
+		} else if err != nil {
+			folders = []folderXML{{ID: id}} // not known: ask again
 		}
 		i := slices.IndexFunc(folders, func(f folderXML) bool { return f.ID == id })
-		if ctx.Err() == nil && (i < 0 || len(folders[i].Devices) <= want && want > 0) {
+		if ctx.Err() == nil && (i < 0 || len(folders[i].Devices) > 0 && len(folders[i].Devices) <= want) {
 			return nil
 		}
 		if time.Now().After(end) || ctx.Err() != nil {
@@ -220,7 +226,7 @@ func (st State) Find(path string) (Folder, bool) {
 	if err != nil {
 		return Folder{}, false
 	}
-	return st.only(func(f Folder) bool { return f.Path == resolved })
+	return st.only(func(f Folder) bool { return same(f.Path, resolved) })
 }
 
 // Lookup returns the folder the user means with a path or a name. The folder
@@ -301,7 +307,7 @@ func (s *Store) checkFolder(st State, path string) (string, error) {
 	}
 	for _, f := range st.Folders {
 		switch {
-		case within(f.Path, resolved) && within(resolved, f.Path):
+		case same(f.Path, resolved):
 			return "", fmt.Errorf("%s is already in sync with %s", path, f.Peers[0].Device)
 		case within(f.Path, resolved), within(resolved, f.Path):
 			return "", fmt.Errorf("%s and %s are inside each other: only one of them can be in sync", path, f.Path)
@@ -310,8 +316,16 @@ func (s *Store) checkFolder(st State, path string) (string, error) {
 	return resolved, nil
 }
 
+// same reports whether two paths are one folder. Names can differ in upper and
+// lower case on macOS.
+func same(a, b string) bool {
+	infoA, errA := os.Stat(a)
+	infoB, errB := os.Stat(b)
+	return a == b || errA == nil && errB == nil && os.SameFile(infoA, infoB)
+}
+
 // within reports whether path is dir or below it. It compares the folders and
-// not their names, which can be written in several ways on macOS.
+// not their names, as same does.
 func within(path, dir string) bool {
 	want, err := os.Stat(dir)
 	if err != nil {

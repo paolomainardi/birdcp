@@ -131,6 +131,13 @@ func TestAcceptKeepsFilesApart(t *testing.T) {
 	if _, err := s.Accept(r, dir, false); !errors.Is(err, ErrHasFiles) {
 		t.Fatalf("one more device: %v", err)
 	}
+	// Its disk is away: the files that come back are not a reason to merge.
+	if err := os.Rename(dir, dir+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Accept(r, dir, false); err == nil || !strings.Contains(err.Error(), "not there") {
+		t.Fatalf("missing folder: %v", err)
+	}
 	if os.Getuid() == 0 {
 		return
 	}
