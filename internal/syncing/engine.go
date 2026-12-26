@@ -175,6 +175,8 @@ func (e *Engine) Run(ctx context.Context, addr netip.Addr) {
 	if err := os.WriteFile(e.Store.engineLock(), []byte(knowsOneWay), 0o600); err != nil {
 		e.Log.Warn("one-way folders cannot be added", "reason", err)
 	}
+	// An older engine that comes after this one does not empty the file.
+	defer func() { _ = os.Truncate(e.Store.engineLock(), 0) }()
 	// A Syncthing can be left when birdcp itself was killed. It has to end also
 	// when there is nothing to sync any more.
 	if st, err := e.Store.Load(); err == nil {

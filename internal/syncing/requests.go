@@ -113,6 +113,10 @@ func (s *Store) Accept(r Request, dir string, merge bool) (Folder, error) {
 		if i < 0 {
 			return errors.New("this request is not there any more: run `birdcp sync list` to see the others")
 		}
+		if st.Requests[i].OneWay != r.OneWay {
+			// It was replaced after the user saw it.
+			return errors.New("the direction of this request changed: run `birdcp sync list` to see it")
+		}
 		r = st.Requests[i]
 		if f, ok := st.Folder(r.ID); ok {
 			if cmp.Or(f.Mode, TwoWay) != r.Mode() {

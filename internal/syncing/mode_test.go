@@ -84,6 +84,11 @@ func TestModesDoNotMix(t *testing.T) {
 	if answer, _, err := s.Ask(t.Context(), r); err != nil || !answer.OneWay {
 		t.Fatalf("%+v, %v", answer, err)
 	}
+	seen := r
+	seen.OneWay = false // the user saw another request
+	if _, err := s.Accept(seen, folder(t, "notes"), false); err == nil {
+		t.Fatal("a request that changed is accepted")
+	}
 	f, err := s.Accept(r, folder(t, "notes"), false)
 	if err != nil || f.Mode != ReceiveOnly {
 		t.Fatalf("%+v, %v", f, err)

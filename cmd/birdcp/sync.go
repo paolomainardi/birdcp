@@ -160,8 +160,9 @@ func startSync(ctx context.Context, store *syncing.Store, folder, device string,
 	if err != nil {
 		return err
 	}
+	tooOld := fmt.Errorf("birdcp on %s is too old to sync one way: run `birdcp service install` there after you update it", d.Name)
 	if *opts.oneWay && !there.OneWay {
-		return fmt.Errorf("birdcp on %s is too old to sync one way: run `birdcp service install` there after you update it", d.Name)
+		return tooOld
 	}
 	out, errOut := ui.New(stdout), ui.New(stderr)
 	stop := func() {}
@@ -181,10 +182,13 @@ func startSync(ctx context.Context, store *syncing.Store, folder, device string,
 		missing.Device, missing.Install = d.Name, ui.Clean(missing.Install)
 	}
 	if errors.Is(err, syncing.ErrMode) {
-		err = fmt.Errorf("%s already syncs this folder in another direction: run `birdcp sync stop` on both devices first", d.Name)
+		err = fmt.Errorf("%s already syncs this folder in another direction: run `birdcp sync stop <folder>` on both devices first", d.Name)
 	}
 	if errors.Is(err, syncing.ErrTooMany) {
 		err = fmt.Errorf("%s has too many requests waiting: run `birdcp sync accept` or `birdcp sync decline` there", d.Name)
+	}
+	if err == nil && *opts.oneWay && !answer.OneWay {
+		err = tooOld
 	}
 	if err != nil {
 		return err
