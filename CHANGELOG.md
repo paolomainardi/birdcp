@@ -19,6 +19,10 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 - A file whose name ends in `:` needs `./` in front when it comes just before the device.
 - A file called `-`, `clip` or `history` needs `./` in front.
 
+### Fixed
+
+- Files deleted after `birdcp sync stop` are no longer deleted on the other device when the folder syncs again.
+
 ## [0.5.0] - 2026-12-26
 
 ### Added

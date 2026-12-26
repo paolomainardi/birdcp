@@ -548,4 +548,56 @@ func TestTwoDevices(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(target, "a's $x.txt")); err != nil {
 		t.Fatalf("stopping removed the files: %v", err)
 	}
+	// A copy that is deleted after the stop, and synced again, is not a deletion.
+	if err := os.Remove(filepath.Join(target, "a's $x.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := b.Ask(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Accept(r, target, true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "synced again", func() bool { return status(a, b, "macbook").State == InSync })
+	for _, dir := range []string{notes, target} {
+		if !reads(filepath.Join(dir, "a's $x.txt"), "one")() {
+			t.Fatalf("syncing again deleted a file in %s", dir)
+		}
+	}
+}
+
+func TestForgetFiles(t *testing.T) {
+	s := newStore(t)
+	dir := folder(t, "notes")
+	index := filepath.Join(s.home(), "index-v2")
+	if err := os.MkdirAll(index, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The patterns cannot be given to Syncthing, so the folder waits.
+	if err := os.WriteFile(filepath.Join(dir, IgnoreFile), []byte("*.log\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, ownIgnores), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	set := func(folders ...Folder) {
+		if err := s.Update(func(st *State) error { st.Folders = folders; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := &runner{Engine: &Engine{Store: s, Log: slog.New(slog.DiscardHandler), Devices: func() ([]devices.Device, error) { return nil, nil }}, missing: map[string]bool{}}
+	set(Folder{ID: "notes", Path: dir, Peers: []Peer{{Device: "desktop", SyncthingID: idA}}})
+	if err := r.step(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(index); err != nil {
+		t.Fatalf("a folder that waits was forgotten: %v", err)
+	}
+	set()
+	if err := r.step(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(index); err == nil {
+		t.Fatal("the index of a stopped folder is still there")
+	}
 }
