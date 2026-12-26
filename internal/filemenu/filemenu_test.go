@@ -102,6 +102,20 @@ func TestOwnFilesOfTheUserStay(t *testing.T) {
 				if err := os.Remove(e.path); err != nil {
 					t.Fatal(err)
 				}
+				// Not even a link of the user to a file of birdcp.
+				made := filepath.Join(root, "made")
+				if err := os.WriteFile(made, []byte(mark), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(made, e.path); err != nil {
+					t.Fatal(err)
+				}
+				if e.ours() {
+					t.Errorf("%s: a link of the user is taken over", e.path)
+				}
+				if err := os.Remove(e.path); err != nil {
+					t.Fatal(err)
+				}
 				if err := e.write(); err != nil || !e.ours() {
 					t.Errorf("%s: err %v, ours %v", e.path, err, e.ours())
 				}

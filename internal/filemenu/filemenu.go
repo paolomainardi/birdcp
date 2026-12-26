@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -87,9 +88,10 @@ func remove() error {
 				errs = append(errs, os.Remove(e.path))
 			}
 		}
-		// Only empty ones: the user can have added files.
+		// Only empty ones: the user can have added files. Rmdir never removes a
+		// file or a link.
 		for _, dir := range m.dirs {
-			_ = os.Remove(dir)
+			_ = syscall.Rmdir(dir)
 		}
 	}
 	return errors.Join(errs...)
@@ -100,6 +102,9 @@ func (e entry) ours() bool {
 	if e.link != "" {
 		link, err := os.Readlink(e.path)
 		return err == nil && link == e.link
+	}
+	if info, err := os.Lstat(e.path); err != nil || !info.Mode().IsRegular() {
+		return false
 	}
 	content, err := os.ReadFile(e.path)
 	return err == nil && strings.Contains(string(content), mark)
