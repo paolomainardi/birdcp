@@ -98,7 +98,14 @@ func (u *UI) Fail(s string) { u.Line(u.Red("✗"), " ", u.Text(s)) }
 // Hint prints the next step under a message.
 func (u *UI) Hint(s string) { u.Line("  ", u.Dim("→"), " ", u.Text(s)) }
 
-func (u *UI) redraw(s string) { fmt.Fprint(u.w, "\r\x1b[K", s) }
+// redraw replaces the current line. Line wrap is off while it writes: a line
+// that wraps could not be replaced any more.
+func (u *UI) redraw(s string) {
+	if s != "" {
+		s = "\x1b[?7l" + s + "\x1b[?7h"
+	}
+	fmt.Fprint(u.w, "\r\x1b[K", s)
+}
 
 // Clean makes a name from another device safe to print.
 func Clean(s string) string {

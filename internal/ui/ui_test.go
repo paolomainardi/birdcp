@@ -86,3 +86,11 @@ func TestNullIsNoTerminal(t *testing.T) {
 		t.Error("the null device is a terminal")
 	}
 }
+
+func TestRedrawDoesNotWrap(t *testing.T) {
+	var out strings.Builder
+	(&UI{w: &out}).redraw("text")
+	if got := out.String(); got != "\r\x1b[K\x1b[?7ltext\x1b[?7h" {
+		t.Errorf("%q", got)
+	}
+}

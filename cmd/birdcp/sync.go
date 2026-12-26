@@ -246,10 +246,10 @@ func followSync(ctx context.Context, store *syncing.Store, id, device string, er
 		case syncing.InSync, syncing.NotShared, syncing.Problem:
 			return row, nil, nil
 		case syncing.Asked:
-			spin("Waiting for you to accept on " + device + " (Ctrl+C is fine, the request stays)")
+			spin("Waiting for you to accept on " + device + ". Ctrl+C keeps the request")
 			again = 3 * time.Second
 		case syncing.Offline:
-			spin(device + " is offline. The sync goes on when it is back (Ctrl+C is fine)")
+			spin(device + " is offline. The sync goes on when it is back")
 			again = 5 * time.Second
 		case syncing.Starting:
 			spin("Connecting to " + device)
