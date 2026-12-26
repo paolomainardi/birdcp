@@ -63,7 +63,10 @@ func runHistory(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 1 {
 		// Not from the device list: an entry can be from a device that is gone.
 		device = strings.ToLower(strings.TrimSuffix(args[0], ":"))
-		list = slices.DeleteFunc(list, func(e history.Entry) bool { return !strings.Contains(strings.ToLower(e.Device), device) })
+		exact := slices.ContainsFunc(list, func(e history.Entry) bool { return e.Device == device })
+		list = slices.DeleteFunc(list, func(e history.Entry) bool {
+			return e.Device != device && (exact || !strings.Contains(e.Device, device))
+		})
 	}
 	older := 0
 	if *opts.n > 0 && len(list) > *opts.n {
@@ -100,7 +103,7 @@ func runHistory(args []string, stdout, stderr io.Writer) error {
 
 func exists(e history.Entry) bool {
 	_, err := os.Lstat(e.Path)
-	return !errors.Is(err, os.ErrNotExist)
+	return err == nil || errors.Is(err, os.ErrPermission)
 }
 
 func printHistory(u *ui.UI, list []history.Entry, now time.Time) {

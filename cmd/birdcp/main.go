@@ -690,7 +690,8 @@ func arrivalPath(a receive.Arrival, dir string) string {
 	if abs, err := absPath(dir); err == nil {
 		dir = abs
 	}
-	return filepath.Join(dir, a.Name)
+	// Join would clean the path, and "link/../x" can be another directory.
+	return strings.TrimRight(dir, "/") + "/" + a.Name
 }
 
 // shortDir writes the home directory as "~".

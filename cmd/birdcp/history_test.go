@@ -44,6 +44,7 @@ func TestHistory(t *testing.T) {
 	}
 	for _, a := range []receive.Arrival{
 		{From: devices.Device{Name: "macbook"}, Name: "a.txt", Size: 5},
+		{From: devices.Device{Name: "macbook-pro"}, Name: "b.txt"},
 		{From: devices.Device{Name: "desktop"}, Name: "photos", Folder: true, Files: 3, Size: 1500},
 	} {
 		if err := log.Add(entry(a, inbox)); err != nil {
@@ -51,17 +52,20 @@ func TestHistory(t *testing.T) {
 		}
 	}
 	got := show()
-	folder, file := strings.Index(got, "photos/  from desktop  3 files, 1.5 kB  moved or deleted\n"), strings.Index(got, "a.txt    from macbook  5 B\n")
+	folder, file := strings.Index(got, "photos/  from desktop      3 files, 1.5 kB  moved or deleted\n"), strings.Index(got, "a.txt    from macbook      5 B\n")
 	if folder < 0 || file < folder || !strings.HasSuffix(got, "In ~/in\n") {
 		t.Errorf("got:\n%s", got)
 	}
 	if got := show("mac:"); strings.Contains(got, "photos") || !strings.Contains(got, "a.txt") {
 		t.Errorf("from the Mac:\n%s", got)
 	}
+	if got := show("macbook"); strings.Contains(got, "b.txt") || !strings.Contains(got, "a.txt") {
+		t.Errorf("from exactly macbook:\n%s", got)
+	}
 	if got := show("tablet:"); !strings.Contains(got, "Nothing in the list is from tablet") {
 		t.Errorf("from the tablet:\n%s", got)
 	}
-	if got := show("-n", "1"); strings.Contains(got, "a.txt") || !strings.Contains(got, "1 older, -n 0 shows all") {
+	if got := show("-n", "1"); strings.Contains(got, "a.txt") || !strings.Contains(got, "2 older, -n 0 shows all") {
 		t.Errorf("only one:\n%s", got)
 	}
 	var list []struct {
@@ -72,7 +76,7 @@ func TestHistory(t *testing.T) {
 	if err := json.Unmarshal([]byte(show("-json")), &list, json.MatchCaseInsensitiveNames(true)); err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 2 || list[0].Kind != "folder" || list[0].Files != 3 || list[0].Exists || !list[1].Exists || list[1].Path != filepath.Join(inbox, "a.txt") {
+	if len(list) != 3 || list[0].Kind != "folder" || list[0].Files != 3 || list[0].Exists || !list[2].Exists || list[2].Path != filepath.Join(inbox, "a.txt") {
 		t.Errorf("JSON: %+v", list)
 	}
 }

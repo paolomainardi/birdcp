@@ -234,4 +234,7 @@ func TestArrivalNote(t *testing.T) {
 			t.Errorf("%+v, want %+v", got, want)
 		}
 	}
+	if got := arrivalPath(receive.Arrival{Name: "a.txt"}, "/link/../in/"); got != "/link/../in/a.txt" {
+		t.Errorf("path %q", got)
+	}
 }
