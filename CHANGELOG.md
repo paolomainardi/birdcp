@@ -4,6 +4,11 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+### Changed
+
+- On macOS, notifications have the name and the icon of birdcp, and a click shows the file in Finder. macOS asks once to allow them, after `birdcp service install`.
+- A folder is announced once, when it is complete, with the number of files.
+
 ### Security
 
 - Copies use only the network interface of NetBird, also when the routes of the system change.

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/paolomainardi/birdcp/internal/devices"
+	"github.com/paolomainardi/birdcp/internal/notify"
+	"github.com/paolomainardi/birdcp/internal/receive"
 )
 
 // setup installs a fake netbird command and a device list.
@@ -218,6 +220,18 @@ func TestSkillInstall(t *testing.T) {
 	for _, file := range []string{standard, claude, filepath.Join(other, "birdcp", "SKILL.md")} {
 		if got, err := os.ReadFile(file); err != nil || !strings.HasPrefix(string(got), "---\nname: birdcp\n") {
 			t.Errorf("%s: %.20q, %v", file, got, err)
+		}
+	}
+}
+
+func TestArrivalNote(t *testing.T) {
+	from := devices.Device{Name: "macbook"}
+	for want, a := range map[notify.Note]receive.Arrival{
+		{Title: "File from macbook", Message: "a.txt", Path: "/in/a.txt"}:             {From: from, Name: "a.txt"},
+		{Title: "Folder from macbook", Message: "photos, 1 file", Path: "/in/photos"}: {From: from, Name: "photos", Files: 1, Folder: true},
+	} {
+		if got := arrivalNote(a, "/in"); got != want {
+			t.Errorf("%+v, want %+v", got, want)
 		}
 	}
 }

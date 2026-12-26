@@ -127,6 +127,7 @@ func (c *Client) Dir(ctx context.Context, dir string, progress Progress, problem
 	if ctx.Err() != nil {
 		return sent, ctx.Err()
 	}
+	c.complete(ctx, reply.Name)
 	return sent, nil
 }
 

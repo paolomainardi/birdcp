@@ -3,6 +3,7 @@
 - [Commands](#commands)
 - [Options](#options)
 - [Where files land](#where-files-land)
+- [Notifications](#notifications)
 - [The right-click menu](#the-right-click-menu)
 - [Install without Homebrew](#install-without-homebrew)
 - [Updates](#updates)
@@ -57,6 +58,16 @@ When you repeat a copy that stopped halfway:
 | A file over about 1 MB | It continues from where it stopped, for up to 7 days                |
 | A smaller file         | It starts again                                                     |
 | A folder               | It starts again in a new folder, and you can delete the partial one |
+
+## Notifications
+
+A notification says when a file or a whole folder arrived. `birdcp service install -no-notify` turns them off.
+
+On macOS, `birdcp service install` compiles a small app for them, with the name and icon of birdcp. The first time, macOS asks whether to allow them: choose `Allow`. A click shows the file in Finder.
+
+This needs the command line tools of Apple, which Homebrew installs. Without them, notifications come from Script Editor.
+
+On Linux, they need `notify-send`.
 
 ## The right-click menu
 
