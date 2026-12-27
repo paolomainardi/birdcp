@@ -2,6 +2,17 @@
 
 `birdcp sync` keeps a folder the same on two of your devices, in both directions or [one way](#one-way). [The README](../README.md#sync-a-folder) shows how to start.
 
+- [What happens to your files](#what-happens-to-your-files)
+- [Solve a conflict](#solve-a-conflict)
+- [Bring back an old version](#bring-back-an-old-version)
+- [Leave files out](#leave-files-out)
+- [One way](#one-way)
+- [Pause it or slow it down](#pause-it-or-slow-it-down)
+- [If something is wrong](#if-something-is-wrong)
+- [Three or more devices](#three-or-more-devices)
+- [Scripts and agents](#scripts-and-agents)
+- [Syncthing](#syncthing)
+
 | Command                                    | What it does                                                    |
 | ------------------------------------------ | --------------------------------------------------------------- |
 | `birdcp sync list`                         | Shows the folders in sync, the requests and what needs you      |
