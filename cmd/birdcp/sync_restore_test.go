@@ -74,7 +74,7 @@ func TestCompleteRestore(t *testing.T) {
 	setup(t)
 	list := func() []devices.Device { return nil }
 	for want, args := range map[string][]string{
-		"restore\tbring back an old version of a file": {"sync", ""},
+		"restore\tBring back a file of a synced folder that was changed or deleted.": {"sync", ""},
 		completeFiles: {"sync", "restore", ""},
 		"-latest\trestore the version that was replaced last": {"sync", "restore", "-"},
 	} {

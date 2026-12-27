@@ -158,18 +158,16 @@ func (*helpWanted) Error() string { return "help" }
 
 // parseFlags says what is wrong in one line, instead of the whole help.
 func parseFlags(fs *flag.FlagSet, args []string) error {
-	usage, output := fs.Usage, fs.Output()
-	fs.Usage = func() {}
+	output := fs.Output()
 	fs.SetOutput(io.Discard)
 	err := fs.Parse(args)
-	fs.Usage = usage
 	fs.SetOutput(output)
 	switch {
 	case errors.Is(err, flag.ErrHelp):
 		return &helpWanted{fs}
 	case err != nil:
 		text := strings.Replace(err.Error(), "flag provided but not defined: ", "there is no option ", 1)
-		printError(ui.New(output), fmt.Errorf("%s: run `%s`", text, strings.Join(strings.Fields("birdcp "+fs.Name()+" -h"), " ")))
+		printError(ui.New(output), fmt.Errorf("%s: run `%s`", text, strings.TrimSpace("birdcp "+fs.Name())+" -h"))
 		return errUsage
 	}
 	return nil
@@ -185,6 +183,18 @@ func helpArgs(words []string) ([]string, error) {
 		return nil, fmt.Errorf("birdcp has no command %q: run `birdcp help` to see them", ui.Clean(command))
 	}
 	return append(strings.Fields(command), "-h"), nil
+}
+
+// subcommands lists the commands one word below command, for completion.
+func subcommands(command string) []string {
+	var out []string
+	for name, p := range pages {
+		if rest, ok := strings.CutPrefix(name, command+" "); ok {
+			out = append(out, rest+"\t"+p.about)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 func printPage(w io.Writer, fs *flag.FlagSet) {

@@ -31,7 +31,7 @@ func TestSplitClip(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || text != tc.text || device != tc.device {
+		if err != nil || strings.Join(text, "|") != tc.text || device != tc.device {
 			t.Errorf("%s: got %q, %q, %v", tc.args, text, device, err)
 		}
 	}
@@ -60,7 +60,7 @@ func TestClipContent(t *testing.T) {
 		{text: "-", problem: "the output of the command is empty"},
 		{text: "-", stdin: strings.Repeat("a", clipboard.MaxSize+1), problem: "has more than 32 MB"},
 	} {
-		got, err := clipContent(t.Context(), tc.text, tc.file, tc.file == "", strings.NewReader(tc.stdin))
+		got, err := clipContent(t.Context(), []string{tc.text}, tc.file, strings.NewReader(tc.stdin))
 		if tc.problem != "" {
 			if err == nil || !strings.Contains(err.Error(), tc.problem) {
 				t.Errorf("%q %q: err = %v, want %q", tc.text, tc.file, err, tc.problem)
@@ -78,7 +78,7 @@ func TestClipStopsWhileReading(t *testing.T) {
 	defer w.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := clipContent(ctx, "-", "", true, silent); err == nil {
+	if _, err := clipContent(ctx, []string{"-"}, "", silent); err == nil {
 		t.Fatal("did not stop")
 	}
 }

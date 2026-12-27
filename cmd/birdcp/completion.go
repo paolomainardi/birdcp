@@ -78,7 +78,7 @@ func candidates(args []string, list func() []devices.Device) []string {
 	case "devices", "peers":
 		portFlag(fs)
 	case "status":
-		fs.Bool("json", false, "print the state as JSON, for scripts and agents")
+		stateJSONFlag(fs)
 	case "clip":
 		portFlag(fs)
 		clipFileFlag(fs)
@@ -90,22 +90,17 @@ func candidates(args []string, list func() []devices.Device) []string {
 		loginFlags(fs)
 	case "sync":
 		if len(words) == 1 && !strings.HasPrefix(current, "-") {
-			return []string{
-				"list\tshow the folders in sync, and the requests", "accept\taccept a request", "decline\trefuse a request",
-				"conflicts\tlist the files that both devices changed", "resolve\tchoose what stays of a conflict",
-				"ignore\tleave files out of a folder", "restore\tbring back an old version of a file", "stop\tstop syncing a folder, and keep the files",
-				"pause\tstop for a while, one folder or all", "resume\tgo on after a pause", "limit\tlimit the speed of sync", completeFiles,
-			}
+			return append(subcommands("sync"), completeFiles)
 		}
 		syncCommand = "sync"
-		if len(words) > 1 && slices.Contains([]string{"list", "accept", "decline", "conflicts", "resolve", "ignore", "restore", "stop", "pause", "resume", "limit"}, words[1]) {
+		if len(words) > 1 && pages["sync "+words[1]].about != "" {
 			syncCommand, words = words[1], words[1:]
 		}
 		switch syncCommand {
 		case "sync":
 			syncFlags(fs)
 		case "list":
-			listFlag(fs)
+			stateJSONFlag(fs)
 		case "accept":
 			acceptFlags(fs)
 		case "decline":
@@ -126,7 +121,7 @@ func candidates(args []string, list func() []devices.Device) []string {
 		return nil
 	case "service":
 		if len(words) == 1 {
-			return []string{"install\tstart receiving in the background", "uninstall\tstop and remove the service"}
+			return subcommands("service")
 		}
 		if words[1] != "install" {
 			return nil
@@ -136,20 +131,20 @@ func candidates(args []string, list func() []devices.Device) []string {
 		menuFlag(fs)
 	case "skill":
 		if len(words) == 1 {
-			return []string{"install\tinstall it for your agents"}
+			return subcommands("skill")
 		}
 		words = words[1:]
 		skillFlags(fs)
 	case "version":
 		return nil
 	case "help":
-		var out []string
-		for name, p := range pages {
-			if rest, ok := strings.CutPrefix(name, strings.Join(append(words[1:], ""), " ")); ok && rest != "" && !strings.Contains(rest, " ") {
-				out = append(out, rest+"\t"+p.about)
-			}
+		if len(words) > 1 {
+			return subcommands(strings.Join(words[1:], " "))
 		}
-		slices.Sort(out)
+		var out []string
+		for _, c := range commandList {
+			out = append(out, c.name+"\t"+c.text)
+		}
 		return out
 	default:
 		isCopy = true
@@ -169,10 +164,10 @@ func candidates(args []string, list func() []devices.Device) []string {
 		}
 		if takesValue(fs, name) {
 			if i++; i == len(words) {
-				if slices.Contains([]string{"inbox", "path", "file"}, strings.TrimPrefix(name, "-")) {
+				switch value, _ := flag.UnquoteUsage(fs.Lookup(strings.TrimPrefix(name, "-"))); value {
+				case "file", "directory":
 					return []string{completeFiles}
-				}
-				if name == "from" {
+				case "device":
 					return deviceCandidates(list(), "")
 				}
 				if name == "keep" {

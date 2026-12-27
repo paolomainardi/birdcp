@@ -135,7 +135,7 @@ func TestCompleteSync(t *testing.T) {
 	})
 	list := func() []devices.Device { return []devices.Device{{Name: "desktop"}} }
 	for want, args := range map[string][]string{
-		"accept\taccept a request":                               {"sync", ""},
+		"accept\tAccept a folder that another device wants to sync.":                               {"sync", ""},
 		"-json\tprint the state as JSON, for scripts and agents": {"sync", "list", "-"},
 		"notes\tfrom desktop":                                    {"sync", "accept", ""},
 		"/h/work\tin sync with desktop":                          {"sync", "stop", ""},

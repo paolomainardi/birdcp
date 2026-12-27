@@ -32,13 +32,13 @@ type syncOptions struct {
 
 func syncFlags(fs *flag.FlagSet) syncOptions {
 	return syncOptions{
-		json:   listFlag(fs),
+		json:   stateJSONFlag(fs),
 		oneWay: fs.Bool("one-way", false, "only send: changes on the other device stay there"),
 		wait:   fs.Duration("wait", 0, "wait up to this `time` until the folder is in sync, for example 10m"),
 	}
 }
 
-func listFlag(fs *flag.FlagSet) *bool {
+func stateJSONFlag(fs *flag.FlagSet) *bool {
 	return fs.Bool("json", false, "print the state as JSON, for scripts and agents")
 }
 
@@ -59,6 +59,15 @@ func fromFlag(fs *flag.FlagSet) *string {
 	return fs.String("from", "", "only requests from this `device`")
 }
 
+func runSyncList(ctx context.Context, store *syncing.Store, args []string, stdout, stderr io.Writer) error {
+	fs := newFlags("sync list", stderr)
+	asJSON := stateJSONFlag(fs)
+	if err := parse(fs, args, 0, 0); err != nil {
+		return err
+	}
+	return printSync(ctx, store, *asJSON, stdout)
+}
+
 func runSync(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	store, err := syncing.DefaultStore()
 	if err != nil {
@@ -67,6 +76,8 @@ func runSync(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	// With a device at the end it is a folder, even one called "stop".
 	if len(args) > 0 && !strings.HasSuffix(args[len(args)-1], ":") {
 		switch args[0] {
+		case "list":
+			return runSyncList(ctx, store, args[1:], stdout, stderr)
 		case "accept":
 			return runSyncAccept(ctx, store, args[1:], stdin, stdout, stderr)
 		case "decline":
@@ -86,18 +97,6 @@ func runSync(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		case "limit":
 			return runSyncLimit(ctx, store, args[1:], stdout, stderr)
 		}
-	}
-	if len(args) > 0 && args[0] == "list" && !strings.HasSuffix(args[len(args)-1], ":") {
-		fs := newFlags("sync list", stderr)
-		asJSON := listFlag(fs)
-		if args, err = parseMixed(fs, args[1:]); err != nil {
-			return err
-		}
-		if len(args) > 0 {
-			fs.Usage()
-			return errUsage
-		}
-		return printSync(ctx, store, *asJSON, stdout)
 	}
 	fs := newFlags("sync", stderr)
 	opts := syncFlags(fs)

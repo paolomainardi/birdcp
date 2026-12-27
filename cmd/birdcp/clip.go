@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/paolomainardi/birdcp/internal/clipboard"
@@ -32,8 +33,8 @@ func runClip(ctx context.Context, args []string, stdin *os.File, stdout, stderr 
 		return errUsage
 	}
 	out, errOut := ui.New(stdout), ui.New(stderr)
-	own, device, err := splitClip(args, *file)
-	if err == nil && own == pipedInput && *file == "" && ui.IsTerminal(stdin) {
+	text, device, err := splitClip(args, *file)
+	if err == nil && slices.Equal(text, []string{pipedInput}) && ui.IsTerminal(stdin) {
 		err = fmt.Errorf("there is no output to read: run `<command> | birdcp clip - %s:`", ui.Clean(device))
 	}
 	if err != nil {
@@ -52,7 +53,7 @@ func runClip(ctx context.Context, args []string, stdin *os.File, stdout, stderr 
 	if err != nil {
 		return err
 	}
-	content, err := clipContent(ctx, own, *file, len(args) > 1, stdin)
+	content, err := clipContent(ctx, text, *file, stdin)
 	if err != nil {
 		return err
 	}
@@ -80,30 +81,29 @@ func runClip(ctx context.Context, args []string, stdin *os.File, stdout, stderr 
 	return nil
 }
 
-// splitClip separates the user's own text, if any, from the device.
-func splitClip(args []string, file string) (text, device string, err error) {
+// splitClip separates the device from the user's own text, which has one item
+// or none.
+func splitClip(args []string, file string) (text []string, device string, err error) {
 	last := len(args) - 1
 	device, ok := strings.CutSuffix(args[last], ":")
 	switch {
 	case !ok:
-		return "", "", errors.New("the last word must be the device, with a \":\" at the end: run `birdcp clip -h` for examples")
+		return nil, "", errors.New("the last word must be the device, with a \":\" at the end: run `birdcp clip -h` for examples")
 	case device == "":
-		return "", "", errors.New("the device name is missing before \":\": run `birdcp devices` to list them")
+		return nil, "", errors.New("the device name is missing before \":\": run `birdcp devices` to list them")
 	case last > 0 && strings.HasSuffix(args[last-1], ":") && !strings.Contains(args[last-1], " "):
-		return "", "", errors.New("the clipboard goes to one device at a time: run `birdcp clip` once for each")
+		return nil, "", errors.New("the clipboard goes to one device at a time: run `birdcp clip` once for each")
 	case last > 0 && file != "":
-		return "", "", fmt.Errorf("send a text or a file, not both: run `birdcp clip -file <file> %s:`", ui.Clean(device))
+		return nil, "", fmt.Errorf("send a text or a file, not both: run `birdcp clip -file <file> %s:`", ui.Clean(device))
 	case last > 1:
-		return "", "", fmt.Errorf("a text with spaces needs quotes: run `birdcp clip \"%s\" %s:`", ui.Clean(strings.Join(args[:last], " ")), ui.Clean(device))
-	case last == 1:
-		text = args[0]
+		return nil, "", fmt.Errorf("a text with spaces needs quotes: run `birdcp clip \"%s\" %s:`", ui.Clean(strings.Join(args[:last], " ")), ui.Clean(device))
 	}
-	return text, device, nil
+	return args[:last], device, nil
 }
 
 // clipContent reads what to send: a file, the user's own text, the output of
 // a command, or this clipboard.
-func clipContent(ctx context.Context, text, file string, own bool, stdin io.Reader) (clipboard.Content, error) {
+func clipContent(ctx context.Context, text []string, file string, stdin io.Reader) (clipboard.Content, error) {
 	switch {
 	case file != "":
 		f, err := os.Open(file)
@@ -112,10 +112,10 @@ func clipContent(ctx context.Context, text, file string, own bool, stdin io.Read
 		}
 		defer f.Close()
 		return clipFrom(ctx, f, fmt.Sprintf("%q", file))
-	case own && text == pipedInput:
+	case len(text) > 0 && text[0] == pipedInput:
 		return clipFrom(ctx, stdin, "the output of the command")
-	case own:
-		return clipFrom(ctx, strings.NewReader(text), "the text")
+	case len(text) > 0:
+		return clipFrom(ctx, strings.NewReader(text[0]), "the text")
 	}
 	content, err := clipboard.Read(ctx)
 	if errors.Is(err, clipboard.ErrNoSession) {
