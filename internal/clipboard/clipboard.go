@@ -64,6 +64,19 @@ func (e *UnavailableError) Error() string {
 // ErrNoSession means that nobody uses the desktop of this device now.
 var ErrNoSession error = &UnavailableError{Reason: "there is no desktop session"}
 
+// New finds the type of the data. Check says whether it can be sent.
+func New(data []byte) Content {
+	if bytes.HasPrefix(data, pngStart) {
+		return Content{PNG, data}
+	}
+	if bytes.IndexByte(data, 0) >= 0 {
+		return Content{"", data}
+	}
+	return Content{Text, data}
+}
+
+var pngStart = []byte("\x89PNG\r\n\x1a\n")
+
 // Check refuses content that is not what its type says.
 func (c Content) Check() error {
 	switch {
@@ -73,7 +86,7 @@ func (c Content) Check() error {
 		return ErrLarge
 	case c.Type == Text && utf8.Valid(c.Data):
 		return nil
-	case c.Type == PNG && bytes.HasPrefix(c.Data, []byte("\x89PNG\r\n\x1a\n")):
+	case c.Type == PNG && bytes.HasPrefix(c.Data, pngStart):
 		return nil
 	}
 	return ErrOther

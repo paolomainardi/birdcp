@@ -25,20 +25,6 @@ import (
 	"github.com/paolomainardi/birdcp/internal/ui"
 )
 
-const syncSynopsis = `sync [list] [-json]                        what is in sync, and what waits for you
-       birdcp sync [-wait <time>] <folder> <device>:     keep a folder the same on another device
-       birdcp sync -one-way <folder> <device>:           only send, changes there do not come back
-       birdcp sync accept [options] [name] [folder]      accept a request
-       birdcp sync decline <name>                        refuse a request
-       birdcp sync conflicts [-json] [folder]            files that both devices changed
-       birdcp sync resolve [-keep <which>] <file>        choose what stays of a conflict
-       birdcp sync ignore <folder> [pattern]...          leave files out, or show what is left out
-       birdcp sync restore [options] [file]              bring back an old version of a file
-       birdcp sync stop <folder>                         stop, and keep the files
-       birdcp sync pause [folder]                        stop for a while, one folder or all
-       birdcp sync resume [folder]                       go on after a pause
-       birdcp sync limit [<speed>|off]                   limit the speed, for example 5MB per second`
-
 type syncOptions struct {
 	json, oneWay *bool
 	wait         *time.Duration
@@ -46,10 +32,14 @@ type syncOptions struct {
 
 func syncFlags(fs *flag.FlagSet) syncOptions {
 	return syncOptions{
-		json:   fs.Bool("json", false, "print the state as JSON, for scripts and agents"),
+		json:   listFlag(fs),
 		oneWay: fs.Bool("one-way", false, "only send: changes on the other device stay there"),
 		wait:   fs.Duration("wait", 0, "wait up to this `time` until the folder is in sync, for example 10m"),
 	}
+}
+
+func listFlag(fs *flag.FlagSet) *bool {
+	return fs.Bool("json", false, "print the state as JSON, for scripts and agents")
 }
 
 type acceptOptions struct {
@@ -97,7 +87,19 @@ func runSync(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 			return runSyncLimit(ctx, store, args[1:], stdout, stderr)
 		}
 	}
-	fs := newFlags(syncSynopsis, stderr)
+	if len(args) > 0 && args[0] == "list" && !strings.HasSuffix(args[len(args)-1], ":") {
+		fs := newFlags("sync list", stderr)
+		asJSON := listFlag(fs)
+		if args, err = parseMixed(fs, args[1:]); err != nil {
+			return err
+		}
+		if len(args) > 0 {
+			fs.Usage()
+			return errUsage
+		}
+		return printSync(ctx, store, *asJSON, stdout)
+	}
+	fs := newFlags("sync", stderr)
 	opts := syncFlags(fs)
 	args, err = parseMixed(fs, args)
 	if err != nil {
@@ -107,7 +109,7 @@ func runSync(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	case 0:
 		return printSync(ctx, store, *opts.json, stdout)
 	case 1:
-		if args[0] == "list" {
+		if args[0] == "list" { // "sync -json list"
 			return printSync(ctx, store, *opts.json, stdout)
 		}
 		command := "birdcp sync"
@@ -607,7 +609,7 @@ func printOffers(u *ui.UI, list []offer) {
 }
 
 func runSyncAccept(ctx context.Context, store *syncing.Store, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	fs := newFlags("sync accept [options] [name] [folder]", stderr)
+	fs := newFlags("sync accept", stderr)
 	opts := acceptFlags(fs)
 	args, err := parseMixed(fs, args)
 	if err != nil {
@@ -827,7 +829,7 @@ func isTerminal(r io.Reader) bool {
 }
 
 func runSyncDecline(store *syncing.Store, args []string, stdout, stderr io.Writer) error {
-	fs := newFlags("sync decline [-from <device>] <name>", stderr)
+	fs := newFlags("sync decline", stderr)
 	from := fromFlag(fs)
 	args, err := parseMixed(fs, args)
 	if err != nil {
@@ -854,7 +856,7 @@ func runSyncDecline(store *syncing.Store, args []string, stdout, stderr io.Write
 }
 
 func runSyncStop(ctx context.Context, store *syncing.Store, args []string, stdout, stderr io.Writer) error {
-	fs := newFlags("sync stop <folder>", stderr)
+	fs := newFlags("sync stop", stderr)
 	args, err := parseMixed(fs, args)
 	if err != nil {
 		return err

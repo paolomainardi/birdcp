@@ -69,7 +69,7 @@ type conflictJSON struct {
 }
 
 func runSyncConflicts(ctx context.Context, store *syncing.Store, args []string, stdout, stderr io.Writer) error {
-	fs := newFlags("sync conflicts [-json] [folder]", stderr)
+	fs := newFlags("sync conflicts", stderr)
 	asJSON := conflictsFlags(fs)
 	args, err := parseMixed(fs, args)
 	if err != nil {
@@ -184,7 +184,7 @@ func keepFlag(fs *flag.FlagSet) *string {
 }
 
 func runSyncResolve(ctx context.Context, store *syncing.Store, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	fs := newFlags("sync resolve [-keep <which>] <file>", stderr)
+	fs := newFlags("sync resolve", stderr)
 	keep := keepFlag(fs)
 	args, err := parseMixed(fs, args)
 	if err != nil {

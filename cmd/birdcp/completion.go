@@ -21,7 +21,7 @@ var completions embed.FS
 var shells = []string{"bash", "fish", "zsh"}
 
 func runCompletion(args []string, stdout, stderr io.Writer) error {
-	fs := newFlags("completion bash|fish|zsh", stderr)
+	fs := newFlags("completion", stderr)
 	if err := parse(fs, args, 1, 1); err != nil {
 		return err
 	}
@@ -81,6 +81,7 @@ func candidates(args []string, list func() []devices.Device) []string {
 		fs.Bool("json", false, "print the state as JSON, for scripts and agents")
 	case "clip":
 		portFlag(fs)
+		clipFileFlag(fs)
 	case "history":
 		historyFlags(fs)
 	case "receive":
@@ -104,7 +105,7 @@ func candidates(args []string, list func() []devices.Device) []string {
 		case "sync":
 			syncFlags(fs)
 		case "list":
-			fs.Bool("json", false, "print the state as JSON, for scripts and agents")
+			listFlag(fs)
 		case "accept":
 			acceptFlags(fs)
 		case "decline":
@@ -139,8 +140,17 @@ func candidates(args []string, list func() []devices.Device) []string {
 		}
 		words = words[1:]
 		skillFlags(fs)
-	case "version", "help":
+	case "version":
 		return nil
+	case "help":
+		var out []string
+		for name, p := range pages {
+			if rest, ok := strings.CutPrefix(name, strings.Join(append(words[1:], ""), " ")); ok && rest != "" && !strings.Contains(rest, " ") {
+				out = append(out, rest+"\t"+p.about)
+			}
+		}
+		slices.Sort(out)
+		return out
 	default:
 		isCopy = true
 		portFlag(fs)
@@ -159,7 +169,7 @@ func candidates(args []string, list func() []devices.Device) []string {
 		}
 		if takesValue(fs, name) {
 			if i++; i == len(words) {
-				if slices.Contains([]string{"inbox", "path"}, strings.TrimPrefix(name, "-")) {
+				if slices.Contains([]string{"inbox", "path", "file"}, strings.TrimPrefix(name, "-")) {
 					return []string{completeFiles}
 				}
 				if name == "from" {
@@ -175,10 +185,8 @@ func candidates(args []string, list func() []devices.Device) []string {
 	switch {
 	case strings.HasPrefix(current, "-"):
 		return flagCandidates(fs)
-	case command == "clip", command == "history":
-		if positional > 0 {
-			return nil
-		}
+	case command == "clip" && positional == 1 && !strings.HasSuffix(words[len(words)-1], ":"),
+		(command == "clip" || command == "history") && positional == 0:
 		return deviceCandidates(list(), ":")
 	case syncCommand == "list":
 		return nil

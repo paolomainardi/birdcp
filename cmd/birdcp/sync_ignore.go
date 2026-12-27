@@ -31,7 +31,7 @@ type ignoreJSON struct {
 }
 
 func runSyncIgnore(store *syncing.Store, args []string, stdout, stderr io.Writer) error {
-	fs := newFlags("sync ignore [-json] [-remove] <folder> [pattern]...", stderr)
+	fs := newFlags("sync ignore", stderr)
 	opts := ignoreFlags(fs)
 	args, err := parseMixed(fs, args)
 	if err != nil {

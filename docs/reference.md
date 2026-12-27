@@ -19,7 +19,7 @@
 | Command                              | What it does                                                      |
 | ------------------------------------ | ----------------------------------------------------------------- |
 | `birdcp <file>... <device>:...`      | Sends files. Add `-r` for folders                                 |
-| `birdcp clip <device>:`              | Puts the text or image on this [clipboard](#clipboard) on the other device |
+| `birdcp clip [<text>] <device>:`     | Puts this [clipboard](#clipboard), or your own text or image, on the clipboard of the other device |
 | `birdcp history [<device>:]`         | Shows [what this device received](#history), from one device or from all |
 | `birdcp - <device>:<name>`           | Sends [the output of a command](#the-output-of-a-command)         |
 | `birdcp sync list`                   | Shows the folders in sync. [All the sync commands](sync.md)       |
@@ -29,6 +29,7 @@
 | `birdcp service install\|uninstall`  | Starts or removes the background service and the right-click menu |
 | `birdcp receive`                     | Receives files until you press Ctrl+C                             |
 | `birdcp completion bash\|fish\|zsh`  | Prints the completion script of a shell                           |
+| `birdcp help <command>`              | Shows examples and options of a command, as `-h` does             |
 | `birdcp skill [install]`             | Prints or installs the skill for AI agents                        |
 
 A device can be its full name, a part that matches only one device, or its NetBird address.
@@ -100,13 +101,25 @@ When you repeat a copy that stopped halfway:
 
 ## Clipboard
 
-`birdcp clip <device>:` sends plain text and PNG images, up to 32 MB. It replaces what is on the clipboard of the other device, and a notification there says which device it came from. For anything else, save it to a file and send the file.
+```sh
+birdcp clip desktop:                    # what you just copied
+birdcp clip "see you at 6" desktop:     # this text
+birdcp clip -file logo.png desktop:     # this image, or a text file
+git log -1 | birdcp clip - desktop:     # the output of a command
+```
 
-- **Passwords.** birdcp refuses a clipboard that a password manager marked as secret. Not all of them do.
+It replaces what is on the clipboard of the other device, and a notification there says which device it came from. The clipboard of this device does not change.
+
+- **What it can send.** Plain text and PNG images, up to 32 MB. For anything else, send the file.
+- **Text is always text.** `birdcp clip notes.txt desktop:` sends the words `notes.txt`. Use `-file` for what is in the file.
+- **Quotes.** A text with spaces needs them. Put `--` before a text that starts with `-`.
+- **Private text.** What you write in a command stays in the history of your shell, and other users of this device can see it. Copy it and run `birdcp clip desktop:`, or use a pipe.
+
+- **Passwords.** When it sends your clipboard, birdcp refuses a one that a password manager marked as secret. Not all of them do.
 - **No desktop.** The other device saves the content with the received files, as `clipboard.txt` or `clipboard.png`, and the command says why.
 - **Turn it off.** Run `birdcp service install -no-clipboard` on the device that should refuse it.
 
-On macOS, nothing else is needed. On Linux, both sides need `wl-clipboard` on Wayland, or `xclip` on X11.
+On macOS, nothing else is needed. On Linux, the devices whose clipboard is used need `wl-clipboard` on Wayland, or `xclip` on X11.
 
 If a Linux device saves a file while its desktop is on, systemd does not know the display. Run this there, and add it to the startup of the desktop:
 

@@ -35,7 +35,7 @@ type statusReport struct {
 }
 
 func runStatus(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	fs := newFlags("status [-json]", stderr)
+	fs := newFlags("status", stderr)
 	asJSON := fs.Bool("json", false, "print the state as JSON, for scripts and agents")
 	if err := parse(fs, args, 0, 0); err != nil {
 		return err

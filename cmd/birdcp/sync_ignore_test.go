@@ -39,7 +39,7 @@ func TestSyncIgnore(t *testing.T) {
 		{args: ". -remove [id].ts *.log", says: "sync again", saves: "node_modules "},
 		{args: ". src/gen " + dir + "/src/*.o ./new out/*.o", says: "/src/gen", saves: "node_modules /src/gen /src/*.o /new out/*.o "},
 		{args: "-json .", says: `"/src/gen",`, saves: "node_modules /src/gen /src/*.o /new out/*.o "},
-		{args: ". -remove", says: "Usage", saves: "node_modules /src/gen /src/*.o /new out/*.o ", fails: true},
+		{args: ". -remove", says: "Leave files out", saves: "node_modules /src/gen /src/*.o /new out/*.o ", fails: true},
 	} {
 		out, err := syncOut(t, append([]string{"ignore"}, strings.Fields(tc.args)...)...)
 		if err != nil {
