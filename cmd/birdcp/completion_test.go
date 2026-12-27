@@ -52,7 +52,7 @@ func TestComplete(t *testing.T) {
 		{"clip|-", "-file -port"},
 		{"clip|-file|", ":files"},
 		{"clip|see you at 6|de", "desktop:"},
-		{"help|sync|re", "resolve restore resume"},
+		{"help|skill|", "install"},
 		{"clip|desktop:|", ""},
 		{"history|", "laptop: desktop: tablet:"},
 		{"history|-", "-json -n"},

@@ -279,7 +279,7 @@ func portFlagFor(fs *flag.FlagSet, text string) *uint16 {
 }
 
 func loginFlags(fs *flag.FlagSet) (issuer, clientID *string) {
-	return fs.String("issuer", "", "`url` of the OpenID Connect issuer (default: the one built into your NetBird server)"),
+	return fs.String("issuer", "", "`url` of your identity provider (default: the one built into the NetBird server)"),
 		fs.String("client-id", login.DefaultClientID, "`id` of the OAuth client with device sign-in enabled")
 }
 

@@ -25,9 +25,9 @@
 
 <p align="center"><img src="demo/demo.gif" width="760" alt="Two terminals, macbook and desktop. The macbook sends a folder of photos to the desktop and the laptop, then its clipboard to the desktop, which pastes it. Last, both keep the notes folder in sync: the desktop writes a file and the macbook reads it."></p>
 
-|     |     |
+| You want to | Run |
 | --- | --- |
-| 📋 **Copy here, paste there** | `birdcp clip desktop:` |
+| 📋 **Copy here and paste there** | `birdcp clip desktop:` |
 | 🚀 **Send files and folders** | `birdcp -r photos desktop:` |
 | 📡 **Reach all your devices** | `birdcp report.pdf all:` |
 | 🔄 **Keep a folder in sync** | `birdcp sync ~/notes desktop:` |
