@@ -21,7 +21,7 @@ var completions embed.FS
 var shells = []string{"bash", "fish", "zsh"}
 
 func runCompletion(args []string, stdout, stderr io.Writer) error {
-	fs := newFlags("completion bash|fish|zsh", stderr)
+	fs := newFlags("completion", stderr)
 	if err := parse(fs, args, 1, 1); err != nil {
 		return err
 	}
@@ -78,9 +78,10 @@ func candidates(args []string, list func() []devices.Device) []string {
 	case "devices", "peers":
 		portFlag(fs)
 	case "status":
-		fs.Bool("json", false, "print the state as JSON, for scripts and agents")
+		stateJSONFlag(fs)
 	case "clip":
 		portFlag(fs)
+		clipFileFlag(fs)
 	case "history":
 		historyFlags(fs)
 	case "receive":
@@ -89,22 +90,17 @@ func candidates(args []string, list func() []devices.Device) []string {
 		loginFlags(fs)
 	case "sync":
 		if len(words) == 1 && !strings.HasPrefix(current, "-") {
-			return []string{
-				"list\tshow the folders in sync, and the requests", "accept\taccept a request", "decline\trefuse a request",
-				"conflicts\tlist the files that both devices changed", "resolve\tchoose what stays of a conflict",
-				"ignore\tleave files out of a folder", "restore\tbring back an old version of a file", "stop\tstop syncing a folder, and keep the files",
-				"pause\tstop for a while, one folder or all", "resume\tgo on after a pause", "limit\tlimit the speed of sync", completeFiles,
-			}
+			return append(subcommands("sync"), completeFiles)
 		}
 		syncCommand = "sync"
-		if len(words) > 1 && slices.Contains([]string{"list", "accept", "decline", "conflicts", "resolve", "ignore", "restore", "stop", "pause", "resume", "limit"}, words[1]) {
+		if len(words) > 1 && pages["sync "+words[1]].about != "" {
 			syncCommand, words = words[1], words[1:]
 		}
 		switch syncCommand {
 		case "sync":
 			syncFlags(fs)
 		case "list":
-			fs.Bool("json", false, "print the state as JSON, for scripts and agents")
+			stateJSONFlag(fs)
 		case "accept":
 			acceptFlags(fs)
 		case "decline":
@@ -125,7 +121,7 @@ func candidates(args []string, list func() []devices.Device) []string {
 		return nil
 	case "service":
 		if len(words) == 1 {
-			return []string{"install\tstart receiving in the background", "uninstall\tstop and remove the service"}
+			return subcommands("service")
 		}
 		if words[1] != "install" {
 			return nil
@@ -135,12 +131,21 @@ func candidates(args []string, list func() []devices.Device) []string {
 		menuFlag(fs)
 	case "skill":
 		if len(words) == 1 {
-			return []string{"install\tinstall it for your agents"}
+			return subcommands("skill")
 		}
 		words = words[1:]
 		skillFlags(fs)
-	case "version", "help":
+	case "version":
 		return nil
+	case "help":
+		if len(words) > 1 {
+			return subcommands(strings.Join(words[1:], " "))
+		}
+		var out []string
+		for _, c := range commandList {
+			out = append(out, c.name+"\t"+c.text)
+		}
+		return out
 	default:
 		isCopy = true
 		portFlag(fs)
@@ -159,10 +164,10 @@ func candidates(args []string, list func() []devices.Device) []string {
 		}
 		if takesValue(fs, name) {
 			if i++; i == len(words) {
-				if slices.Contains([]string{"inbox", "path"}, strings.TrimPrefix(name, "-")) {
+				switch value, _ := flag.UnquoteUsage(fs.Lookup(strings.TrimPrefix(name, "-"))); value {
+				case "file", "directory":
 					return []string{completeFiles}
-				}
-				if name == "from" {
+				case "device":
 					return deviceCandidates(list(), "")
 				}
 				if name == "keep" {
@@ -175,10 +180,8 @@ func candidates(args []string, list func() []devices.Device) []string {
 	switch {
 	case strings.HasPrefix(current, "-"):
 		return flagCandidates(fs)
-	case command == "clip", command == "history":
-		if positional > 0 {
-			return nil
-		}
+	case command == "clip" && positional == 1 && !strings.HasSuffix(words[len(words)-1], ":"),
+		(command == "clip" || command == "history") && positional == 0:
 		return deviceCandidates(list(), ":")
 	case syncCommand == "list":
 		return nil

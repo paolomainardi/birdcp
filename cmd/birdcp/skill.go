@@ -20,13 +20,13 @@ func skillFlags(fs *flag.FlagSet) (path *string, force *bool) {
 
 func runSkill(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 || args[0] != "install" {
-		if err := parse(newFlags("skill [install]", stderr), args, 0, 0); err != nil {
+		if err := parse(newFlags("skill", stderr), args, 0, 0); err != nil {
 			return err
 		}
 		_, err := io.WriteString(stdout, skills.Birdcp)
 		return err
 	}
-	flags := newFlags("skill install [options]", stderr)
+	flags := newFlags("skill install", stderr)
 	path, force := skillFlags(flags)
 	if err := parse(flags, args[1:], 0, 0); err != nil {
 		return err

@@ -4,6 +4,16 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+### Added
+
+- `birdcp clip "see you at 6" desktop:` puts your own text on the clipboard of another device. `-file` sends a PNG image or a text file, and `-` the output of a command.
+- `birdcp help <command>` shows what a command does, with examples and options. `-h` shows the same.
+
+### Changed
+
+- A wrong option shows what is wrong and where the help is, without the whole help.
+- `-h` prints to the standard output, so `birdcp sync -h | less` works.
+
 ## [0.6.0] - 2026-12-27
 
 ### Added

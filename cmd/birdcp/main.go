@@ -48,7 +48,7 @@ var commandList = []commandHelp{
 	{"status", "", "say whether this device is signed in and ready"},
 	{"devices", "", "list your devices and which are ready"},
 	{"login", "", "sign in and save the list of your devices"},
-	{"clip", "<device>:", "put this clipboard on another device"},
+	{"clip", "<device>:", "put text or an image on its clipboard"},
 	{"history", "[<device>:]", "show what this device received"},
 	{"sync", "<folder> <device>:", "keep a folder the same on another device"},
 	{"receive", "", "receive files until stopped"},
@@ -60,7 +60,7 @@ var commandList = []commandHelp{
 
 func printHelp(w io.Writer) {
 	u := ui.New(w)
-	u.Line(u.Bold("birdcp"), " copies files between your own NetBird devices.")
+	u.Line(u.Bold("birdcp"), " sends files, folders and the clipboard between your own NetBird devices.")
 	u.Line()
 	u.Line(u.Bold("Copy"))
 	u.Line("  ", u.Accent("birdcp"), " ", u.Dim("[-r] <file>... <device>:..."))
@@ -70,6 +70,7 @@ func printHelp(w io.Writer) {
 	u.Line("  birdcp -r photos 100.90.1.3:      a folder, and a NetBird address")
 	u.Line("  birdcp photo.png desktop: laptop: several devices, or all: for every one")
 	u.Line("  ls | birdcp - desktop:list.txt    the output of a command")
+	u.Line("  birdcp clip desktop:              what you just copied, to paste it there")
 	u.Line()
 	u.Line(u.Bold("Commands"))
 	for _, c := range commandList {
@@ -81,7 +82,7 @@ func printHelp(w io.Writer) {
 	u.Line("  birdcp login")
 	u.Line("  birdcp service install")
 	u.Line()
-	u.Line(u.Text("Run `birdcp <command> -h` for the options of a command."))
+	u.Line(u.Text("Run `birdcp help <command>` for examples and options."))
 }
 
 // These errors mean the message was already printed.
@@ -98,7 +99,7 @@ func main() {
 	}
 	stop()
 	switch {
-	case err == nil, errors.Is(err, flag.ErrHelp):
+	case err == nil:
 	case errors.Is(err, errUsage):
 		os.Exit(2)
 	case errors.Is(err, errFailed):
@@ -139,6 +140,15 @@ func splitHint(err error) (problem, hint string, ok bool) {
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	err := dispatch(ctx, args, stdout, stderr)
+	if help, ok := errors.AsType[*helpWanted](err); ok {
+		printPage(stdout, help.fs)
+		return nil
+	}
+	return err
+}
+
+func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		printHelp(stderr)
 		return errUsage
@@ -156,7 +166,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runSync(ctx, args[1:], os.Stdin, stdout, stderr)
 	}
 	if args[0] == "clip" {
-		return runClip(ctx, args[1:], stdout, stderr)
+		return runClip(ctx, args[1:], os.Stdin, stdout, stderr)
 	}
 	// A device at the end of it is a filter.
 	if args[0] == "history" {
@@ -184,10 +194,21 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "skill":
 		return runSkill(args, stdout, stderr)
 	case "version", "-version", "--version":
+		if err := parse(newFlags("version", stderr), args, 0, 0); err != nil {
+			return err
+		}
 		fmt.Fprintln(stdout, "birdcp", buildVersion())
 		announceUpdate(ctx, stdout, stderr)
 		return nil
 	case "help", "-h", "-help", "--help":
+		if len(args) > 0 {
+			words, err := helpArgs(args)
+			if err != nil {
+				printError(ui.New(stderr), err)
+				return errUsage
+			}
+			return dispatch(ctx, words, stdout, stderr)
+		}
 		printHelp(stdout)
 		return nil
 	}
@@ -204,25 +225,11 @@ func buildVersion() string {
 	return "dev"
 }
 
-// newFlags returns a flag set whose help shows how to call the command.
-func newFlags(synopsis string, stderr io.Writer) *flag.FlagSet {
-	fs := flag.NewFlagSet("birdcp", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() {
-		fmt.Fprintf(stderr, "Usage: birdcp %s\n", synopsis)
-		fs.PrintDefaults()
-	}
-	return fs
-}
-
 // parse reads the flags and checks the number of arguments. A negative
 // maximum means no limit.
 func parse(fs *flag.FlagSet, args []string, minArgs, maxArgs int) error {
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return err
-		}
-		return errUsage
+	if err := parseFlags(fs, args); err != nil {
+		return err
 	}
 	if fs.NArg() < minArgs || (maxArgs >= 0 && fs.NArg() > maxArgs) {
 		fs.Usage()
@@ -255,8 +262,12 @@ func parseMixed(fs *flag.FlagSet, args []string) ([]string, error) {
 }
 
 func portFlag(fs *flag.FlagSet) *uint16 {
+	return portFlagFor(fs, "only if the other device uses another `port`")
+}
+
+func portFlagFor(fs *flag.FlagSet, text string) *uint16 {
 	port := new(uint16(receive.DefaultPort))
-	fs.Func("port", fmt.Sprintf("TCP `port` of the receiver (default %d)", receive.DefaultPort), func(s string) error {
+	fs.Func("port", fmt.Sprintf("%s (default %d)", text, receive.DefaultPort), func(s string) error {
 		n, err := strconv.ParseUint(s, 10, 16)
 		if err != nil || n == 0 {
 			return errors.New("want a number from 1 to 65535")
@@ -268,12 +279,12 @@ func portFlag(fs *flag.FlagSet) *uint16 {
 }
 
 func loginFlags(fs *flag.FlagSet) (issuer, clientID *string) {
-	return fs.String("issuer", "", "OpenID Connect issuer (default: the one built into your NetBird server)"),
-		fs.String("client-id", login.DefaultClientID, "OAuth client ID with device sign-in enabled")
+	return fs.String("issuer", "", "`url` of your identity provider (default: the one built into the NetBird server)"),
+		fs.String("client-id", login.DefaultClientID, "`id` of the OAuth client with device sign-in enabled")
 }
 
 func runLogin(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	fs := newFlags("login [options]", stderr)
+	fs := newFlags("login", stderr)
 	issuer, clientID := loginFlags(fs)
 	if err := parse(fs, args, 0, 0); err != nil {
 		return err
@@ -326,7 +337,7 @@ func runLogin(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 }
 
 func runDevices(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	fs := newFlags("devices [options]", stderr)
+	fs := newFlags("devices", stderr)
 	port := portFlag(fs)
 	if err := parse(fs, args, 0, 0); err != nil {
 		return err
@@ -380,7 +391,7 @@ func probe(ctx context.Context, local netip.Addr, addr netip.AddrPort) error {
 }
 
 func runCopy(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.Writer) error {
-	fs := newFlags("[options] <file>... <device>:...", stderr)
+	fs := newFlags("", stderr)
 	port := portFlag(fs)
 	recursive := recursiveFlag(fs)
 	args, err := parseMixed(fs, args)
@@ -645,7 +656,7 @@ func receiveFlags(fs *flag.FlagSet) (receiveOptions, error) {
 		return receiveOptions{}, err
 	}
 	return receiveOptions{
-		port:        portFlag(fs),
+		port:        portFlagFor(fs, "receive on this `port`, and use it to send here"),
 		inbox:       fs.String("inbox", dir, "`directory` for received files"),
 		maxSize:     maxSizeFlag(fs),
 		noNotify:    fs.Bool("no-notify", false, "do not show desktop notifications"),
@@ -655,7 +666,7 @@ func receiveFlags(fs *flag.FlagSet) (receiveOptions, error) {
 }
 
 func runReceive(ctx context.Context, args []string, stderr io.Writer) error {
-	fs := newFlags("receive [options]", stderr)
+	fs := newFlags("receive", stderr)
 	opts, err := receiveFlags(fs)
 	if err != nil {
 		return err
@@ -887,14 +898,13 @@ func readStatus(ctx context.Context) (*netbird.Status, error) {
 }
 
 func runService(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	const synopsis = "service install [options] | uninstall"
-	if len(args) == 0 {
-		newFlags(synopsis, stderr).Usage()
-		return errUsage
+	fs := newFlags("service", stderr)
+	if err := parse(fs, args, 1, -1); err != nil {
+		return err
 	}
 	switch args[0] {
 	case "install":
-		fs := newFlags("service install [options]", stderr)
+		fs := newFlags("service install", stderr)
 		opts, err := receiveFlags(fs)
 		if err != nil {
 			return err
@@ -964,6 +974,6 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		u.OK("Service removed. The files you received are still there.")
 		return nil
 	}
-	newFlags(synopsis, stderr).Usage()
+	fs.Usage()
 	return errUsage
 }

@@ -25,23 +25,19 @@
 
 <p align="center"><img src="demo/demo.gif" width="760" alt="Two terminals, macbook and desktop. The macbook sends a folder of photos to the desktop and the laptop, then its clipboard to the desktop, which pastes it. Last, both keep the notes folder in sync: the desktop writes a file and the macbook reads it."></p>
 
-```sh
-birdcp photo.png desktop:              # send a file
-birdcp -r photos desktop: laptop:      # send a folder to several devices
-birdcp clip desktop:                   # copy here, paste there
-pg_dump db | birdcp - desktop:db.sql   # send the output of a command
-birdcp sync ~/notes desktop:           # keep a folder the same on both
-birdcp sync restore ~/notes/todo.md    # bring back a file you deleted
-```
+| You want to | Run |
+| --- | --- |
+| 📋 **Copy here and paste there** | `birdcp clip desktop:` |
+| 🚀 **Send files and folders** | `birdcp -r photos desktop:` |
+| 📡 **Reach all your devices** | `birdcp report.pdf all:` |
+| 🔄 **Keep a folder in sync** | `birdcp sync ~/notes desktop:` |
+| ⏪ **Bring back a deleted file** | `birdcp sync restore ~/notes/todo.md` |
 
-- **Send anything.** Files, folders, the output of a command, to one device or to `all:` of them.
-- **Copy here, paste there.** Text and screenshots go from one clipboard to the other.
-- **Folders in sync.** Edit on either device, and the change appears on the other within seconds. A device that was off catches up later.
-- **Undo.** In a synced folder, a deleted or replaced file can come back for 30 days, up to five versions of it.
-- **Nothing is overwritten.** A copy never replaces a file, and a large file continues after an interruption.
-- **Only your devices.** Nobody else can send you files, not even colleagues on the same network.
-- **Fast.** In [our test](docs/benchmark.md), `1,000` small files take `1.5 s`, and `92 s` with `scp`.
-- **Works where you are.** Use the terminal, a right-click in the file manager, or your AI agent.
+⚡ **1,000 small files in `1.5 s`.** `scp` needs `92 s` in [our test](docs/benchmark.md).
+
+🔒 **Only your own devices.** Nobody else can send you anything, not even colleagues on the same network.
+
+🤖 **Works with your AI agent,** and with a right-click in the file manager.
 
 > [!NOTE]
 > birdcp is experimental. Commands and the protocol can change between versions.
@@ -125,6 +121,14 @@ birdcp clip desktop:
 ```
 
 Now paste it on the other device. It works between macOS and Linux, in both directions. Linux needs `wl-clipboard` or `xclip`.
+
+It can also be something you didn't copy:
+
+```sh
+birdcp clip "see you at 6" desktop:     # your own text
+birdcp clip -file logo.png desktop:     # a PNG image, or a text file
+git log -1 | birdcp clip - desktop:     # the output of a command
+```
 
 birdcp refuses what a password manager marked as secret. A device without a desktop saves the clipboard as a file instead. [More about the clipboard](docs/reference.md#clipboard), and how to turn it off.
 
@@ -214,7 +218,7 @@ birdcp skill install
 Then ask your agent, in your own words:
 
 - "Send this report to all my devices."
-- "Put what I just copied on the clipboard of my laptop."
+- "Put the link of this pull request on the clipboard of my laptop."
 - "What did my Mac send me today?"
 - "Keep my project in sync with the desktop, without `node_modules`."
 - "I deleted `todo.md` by mistake, bring it back."
@@ -267,6 +271,7 @@ For anything else, see [the log and the other messages](docs/reference.md#proble
 
 ## More documentation
 
+- `birdcp help <command>`: examples and options, in your terminal.
 - [Reference](docs/reference.md): commands and options, the clipboard, history, updates and problems.
 - [Sync](docs/sync.md): old versions, conflicts, one-way folders and more.
 - [Set up NetBird](docs/netbird.md): for whoever manages the network.

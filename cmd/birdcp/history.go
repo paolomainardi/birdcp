@@ -26,7 +26,7 @@ type historyOptions struct {
 func historyFlags(fs *flag.FlagSet) historyOptions {
 	return historyOptions{
 		json: fs.Bool("json", false, "print the list as JSON, for scripts and agents"),
-		n:    fs.Int("n", 20, "how many to show, 0 for all"),
+		n:    fs.Int("n", 20, "`number` of entries to show, 0 for all"),
 	}
 }
 
@@ -37,7 +37,7 @@ type historyJSON struct {
 }
 
 func runHistory(args []string, stdout, stderr io.Writer) error {
-	fs := newFlags("history [-n <number>] [-json] [<device>:]", stderr)
+	fs := newFlags("history", stderr)
 	opts := historyFlags(fs)
 	args, err := parseMixed(fs, args)
 	if err != nil {

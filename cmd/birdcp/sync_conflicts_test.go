@@ -57,9 +57,9 @@ func TestConflicts(t *testing.T) {
 	}
 	file := filepath.Join(notes, "a.txt")
 	for want, args := range map[string][]string{
-		"say what to keep":         {file},
-		"name the one to keep":     {"-keep", "other", file},
-		"Usage: birdcp sync resol": {"-keep", "mine", file},
+		"say what to keep":     {file},
+		"name the one to keep": {"-keep", "other", file},
+		"Choose what stays":    {"-keep", "mine", file},
 	} {
 		if out, err := syncOut(t, append([]string{"resolve"}, args...)...); !errors.Is(err, errUsage) || !strings.Contains(out, want) {
 			t.Errorf("%v: %v\n%s", args, err, out)

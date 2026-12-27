@@ -41,8 +41,7 @@ const (
 )
 
 func runSyncRestore(ctx context.Context, store *syncing.Store, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	fs := newFlags("sync restore [-json] [folder]                  list the files that can come back\n"+
-		"       birdcp sync restore [-latest | -version <version>] <file>", stderr)
+	fs := newFlags("sync restore", stderr)
 	opts := restoreFlags(fs)
 	args, err := parseMixed(fs, args)
 	if err != nil {

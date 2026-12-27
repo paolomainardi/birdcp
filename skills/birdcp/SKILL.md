@@ -15,7 +15,7 @@ birdcp <file>... all:            # every other device that is ready
 <command> | birdcp - <device>:<name>   # the output of a command, as a file
 ```
 
-The `:` marks the device and is required.
+The `:` marks the device and is required. `birdcp help <command>`, such as `birdcp help sync ignore`, shows examples and options.
 
 ## Copy
 
@@ -38,9 +38,16 @@ A folder marked `!` and `incomplete` misses the files listed above it. Send the 
 
 ## Send the clipboard
 
-`birdcp clip desktop:` puts the text or PNG image that is on this device's clipboard on the clipboard of the other one. It replaces what was there.
+`birdcp clip desktop:` puts the text or PNG image that is on this device's clipboard on the clipboard of the other one. It replaces what was there. It can also put your own content there, and leaves this clipboard alone:
 
-- Run it only when the user asks for the clipboard: it can hold something private. To send text or a file of your own, use a copy.
+```sh
+birdcp clip "https://example.com/pull/7" desktop:   # this text
+birdcp clip -file chart.png desktop:                # a PNG image or a text file
+git log -1 | birdcp clip - desktop:                 # the output of a command
+```
+
+- Run it only when the user asks to paste something on the other device, because it replaces what they copied there. Without a text, it sends this clipboard, which can hold something private.
+- Never put a password or a token in the text of the command. Other image formats are refused: send them as a file.
 - Exit code `0` means it arrived. A line with `saved as a file` means that the other device has no desktop session or misses a tool: tell the user the path after `In`, and the command after `→`.
 - `marked the clipboard as secret` means a password manager put it there. Do not work around it.
 

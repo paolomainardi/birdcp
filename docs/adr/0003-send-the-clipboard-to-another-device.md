@@ -28,7 +28,7 @@ A receiver runs in the background. It can start before the desktop session, stay
 
 ## Decision
 
-`birdcp clip <device>:` sends the clipboard once, when the user runs it. Clipboards are not kept in sync, and no device can read the clipboard of another one.
+`birdcp clip <device>:` sends the clipboard once, when the user runs it. It can also send a text, a file or the output of a command that the user names, without touching the clipboard of the sender (added on 2026-12-27). Clipboards are not kept in sync, and no device can read the clipboard of another one.
 
 The receiver replaces its clipboard without asking. It accepts the request only from the user's own devices, under the rules of [ADR 1](0001-trust-the-users-own-devices.md). A question on the receiving device would take longer than the copy it saves, and the sender is a device the user already trusts to deliver files. A notification names the device it came from.
 

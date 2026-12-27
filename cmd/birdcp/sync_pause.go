@@ -21,7 +21,7 @@ func runSyncPause(ctx context.Context, store *syncing.Store, args []string, paus
 	if pause {
 		command = "pause"
 	}
-	fs := newFlags("sync "+command+" [folder]", stderr)
+	fs := newFlags("sync "+command, stderr)
 	args, err := parseMixed(fs, args)
 	if err != nil {
 		return err
@@ -71,7 +71,7 @@ func runSyncPause(ctx context.Context, store *syncing.Store, args []string, paus
 
 // runSyncLimit shows or changes how fast sync can be.
 func runSyncLimit(ctx context.Context, store *syncing.Store, args []string, stdout, stderr io.Writer) error {
-	fs := newFlags("sync limit [<speed>|off]\n\nThe speed is in bytes per second, for example 500kB or 5MB.", stderr)
+	fs := newFlags("sync limit", stderr)
 	args, err := parseMixed(fs, args)
 	if err != nil {
 		return err
