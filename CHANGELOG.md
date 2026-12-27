@@ -4,6 +4,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
 ### Added
 
 - `birdcp sync -one-way <folder> <device>:` only sends, and changes on the other device stay there.
@@ -105,7 +107,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 - `birdcp completion` prints the completion script for bash, fish and zsh.
 - `birdcp skill` prints a skill that teaches AI coding agents to use birdcp, and `birdcp skill install` installs it.
 
-[Unreleased]: https://github.com/paolomainardi/birdcp/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/paolomainardi/birdcp/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/paolomainardi/birdcp/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/paolomainardi/birdcp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/paolomainardi/birdcp/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/paolomainardi/birdcp/compare/v0.2.0...v0.3.0
