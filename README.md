@@ -37,10 +37,10 @@ birdcp sync restore ~/notes/todo.md    # bring back a file you deleted
 - **Send anything.** Files, folders, the output of a command, to one device or to `all:` of them.
 - **Copy here, paste there.** Text and screenshots go from one clipboard to the other.
 - **Folders in sync.** Edit on either device, and the change appears on the other within seconds. A device that was off catches up later.
-- **Undo.** In a synced folder, deleted and replaced files can come back for 30 days.
-- **Nothing is overwritten.** A copy never replaces a file, and a large one continues after an interruption.
+- **Undo.** In a synced folder, a deleted or replaced file can come back for 30 days, up to five versions of it.
+- **Nothing is overwritten.** A copy never replaces a file, and a large file continues after an interruption.
 - **Only your devices.** Nobody else can send you files, not even colleagues on the same network.
-- **Fast.** `1,000` small files take `1.5 s`, and `92 s` with `scp`.
+- **Fast.** In [our test](docs/benchmark.md), `1,000` small files take `1.5 s`, and `92 s` with `scp`.
 - **Works where you are.** Use the terminal, a right-click in the file manager, or your AI agent.
 
 > [!NOTE]
@@ -84,12 +84,12 @@ Write the files first, then the device with a `:`, as with `scp`.
 ```sh
 birdcp report.pdf notes.txt desktop:   # several files
 birdcp -r photos desktop:              # a folder
-birdcp photo.png desk:                 # part of the name is enough
+birdcp photo.png desk:                 # a part that fits one device is enough
 ```
 
 Files land in `~/Downloads/birdcp`, and a notification says so. A second `notes.pdf` becomes `notes (1).pdf`.
 
-If a copy stops halfway, run it again. A file over 1 MB continues from where it stopped.
+If a copy stops halfway, run it again. A file over 1 MB continues from where it stopped, and a folder starts again under a new name.
 
 ### To several devices
 
@@ -107,7 +107,7 @@ pg_dump db | birdcp - desktop:db.sql
 git diff | birdcp - laptop:work.patch
 ```
 
-The name after the `:` is the name of the file there. [What to know about pipes](docs/reference.md#the-output-of-a-command).
+The name after the `:` is the name of the file there. If the command fails halfway, birdcp still sends what it wrote. [What to know about pipes](docs/reference.md#the-output-of-a-command).
 
 ### What arrived
 
@@ -124,7 +124,7 @@ Copy some text or take a screenshot to the clipboard, then:
 birdcp clip desktop:
 ```
 
-Now paste it on the other device. It works between macOS and Linux, in both directions.
+Now paste it on the other device. It works between macOS and Linux, in both directions. Linux needs `wl-clipboard` or `xclip`.
 
 birdcp refuses what a password manager marked as secret. A device without a desktop saves the clipboard as a file instead. [More about the clipboard](docs/reference.md#clipboard), and how to turn it off.
 
@@ -193,7 +193,7 @@ birdcp sync resolve ~/notes/todo.md      # keep one version, or both
 ```sh
 birdcp sync -one-way ~/photos desktop:   # changes there do not come back
 birdcp sync pause                        # until you run birdcp sync resume
-birdcp sync limit 5MB                    # at most 5 MB per second
+birdcp sync limit 5MB                    # at most 5 MB per second, each way
 birdcp sync stop ~/notes                 # the files stay on both devices
 ```
 
@@ -219,33 +219,33 @@ Then ask your agent, in your own words:
 - "Keep my project in sync with the desktop, without `node_modules`."
 - "I deleted `todo.md` by mistake, bring it back."
 
-The [skill](skills/birdcp/SKILL.md) teaches it every command, and to ask you before it accepts a folder.
+The [skill](skills/birdcp/SKILL.md) teaches it the commands, and to ask you before it accepts a folder.
 
 ## birdcp, `scp` or `rsync`?
 
-|                                | birdcp                 | `scp`       | `rsync`        |
-| ------------------------------ | ---------------------- | ----------- | -------------- |
-| Needs on the other device      | birdcp                 | SSH server  | SSH server     |
-| The sender can run commands    | No                     | Usually     | Usually        |
-| A file with the same name      | Keeps both             | Replaces it | Replaces it    |
-| Continues a large file         | Yes                    | No          | With an option |
-| Several devices in one command | Yes                    | No          | No             |
-| Sends the clipboard            | Yes                    | No          | No             |
-| Shows what arrived             | Yes                    | No          | No             |
-| Syncs in both directions       | Yes                    | No          | No             |
-| Leaves files out               | When syncing           | No          | With an option |
-| Brings back a deleted file     | When syncing           | No          | With an option |
-| Fetches from the other device  | No                     | Yes         | Yes            |
-| You choose the folder there    | When you accept a sync | Yes         | Yes            |
-| 1 file of 256 MiB              | `4.8 s`                | `5.1 s`     | `5.0 s`        |
-| 1,000 files of 4 KiB           | `1.5 s`                | `92.0 s`    | `0.8 s`        |
+|                                         | birdcp       | `scp`       | `rsync`              |
+| --------------------------------------- | ------------ | ----------- | -------------------- |
+| Needs on the other device               | birdcp       | SSH server  | SSH server and rsync |
+| The sender can run commands             | No           | Usually     | Usually              |
+| A file with the same name               | Keeps both   | Replaces it | Replaces it          |
+| Continues a large file                  | Yes          | No          | With an option       |
+| Sends to several devices in one command | Yes          | No          | No                   |
+| Sends the clipboard                     | Yes          | No          | No                   |
+| Shows what arrived                      | Yes          | No          | With an option       |
+| Syncs in both directions                | Yes          | No          | No                   |
+| Leaves files out                        | When syncing | No          | With an option       |
+| Keeps deleted and replaced files        | When syncing | No          | With an option       |
+| Fetches from the other device           | No           | Yes         | Yes                  |
+| The sender chooses the folder           | No           | Yes         | Yes                  |
+| 1 file of 256 MiB                       | `4.8 s`      | `5.1 s`     | `5.0 s`              |
+| 1,000 files of 4 KiB                    | `1.5 s`      | `92.0 s`    | `0.8 s`              |
 
-Choose `rsync` or `scp` for a server, or when you already use SSH between your devices and only copy files: they work well over NetBird too. [How we measured](docs/benchmark.md).
+Choose `rsync` or `scp` for a server, or when you already use SSH between your devices and only copy files: they work well over NetBird too. `rsync` also keeps links and permissions with `-a`, which a birdcp copy does not. [How we measured](docs/benchmark.md).
 
 ## Security
 
 - **Your devices only.** birdcp asks NetBird which devices are yours, and refuses all the others.
-- **No password or token stays behind.** You sign in once, and the token is discarded.
+- **Your sign-in is not saved.** You sign in to NetBird once, and birdcp discards the token.
 - **Encrypted.** Everything travels inside the NetBird tunnel, from one device to the other, and never through another network.
 - **Checked.** A file appears only when its checksum matches.
 
@@ -267,7 +267,7 @@ For anything else, see [the log and the other messages](docs/reference.md#proble
 
 ## More documentation
 
-- [Reference](docs/reference.md): every command and option, the clipboard, history, updates and problems.
+- [Reference](docs/reference.md): commands and options, the clipboard, history, updates and problems.
 - [Sync](docs/sync.md): old versions, conflicts, one-way folders and more.
 - [Set up NetBird](docs/netbird.md): for whoever manages the network.
 - [Contributing](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
