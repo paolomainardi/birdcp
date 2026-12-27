@@ -73,7 +73,7 @@ func TestHelpMistakes(t *testing.T) {
 	} {
 		var out bytes.Buffer
 		err := run(t.Context(), strings.Fields(args), &out, &out)
-		if !errors.Is(err, errUsage) || !strings.Contains(strings.ReplaceAll(out.String(), "`", "`"), want) {
+		if !errors.Is(err, errUsage) || !strings.Contains(out.String(), want) {
 			t.Errorf("%s: %v, %q", args, err, out.String())
 		}
 	}
