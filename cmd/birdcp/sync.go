@@ -77,7 +77,9 @@ func runSync(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	if len(args) > 0 && !strings.HasSuffix(args[len(args)-1], ":") {
 		switch args[0] {
 		case "list":
-			return runSyncList(ctx, store, args[1:], stdout, stderr)
+			if !slices.ContainsFunc(args, isTarget) { // "sync list desktop: -one-way"
+				return runSyncList(ctx, store, args[1:], stdout, stderr)
+			}
 		case "accept":
 			return runSyncAccept(ctx, store, args[1:], stdin, stdout, stderr)
 		case "decline":

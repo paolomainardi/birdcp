@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -22,7 +24,7 @@ func TestSplitClip(t *testing.T) {
 		{args: ":", problem: "the device name is missing"},
 		{args: "laptop:|desktop:", problem: "one device at a time"},
 		{args: "hello|desktop:", file: "logo.png", problem: "not both"},
-		{args: "see|you|desktop:", problem: `birdcp clip "see you" desktop:`},
+		{args: "see|you|desktop:", problem: `birdcp clip 'see you' desktop:`},
 	} {
 		text, device, err := splitClip(strings.Split(tc.args, "|"), tc.file)
 		if tc.problem != "" {
@@ -70,6 +72,16 @@ func TestClipContent(t *testing.T) {
 		if err != nil || got.Type != tc.kind || string(got.Data) != tc.data {
 			t.Errorf("%q %q: got %s %q, %v", tc.text, tc.file, got.Type, got.Data, err)
 		}
+	}
+}
+
+// A script with an empty variable must not send the clipboard.
+func TestClipEmptyFile(t *testing.T) {
+	setup(t)
+	var out bytes.Buffer
+	err := run(t.Context(), []string{"clip", "-file", "", "desktop:"}, &out, &out)
+	if !errors.Is(err, errUsage) || !strings.Contains(out.String(), "the name after -file is empty") {
+		t.Fatalf("%v: %s", err, out.String())
 	}
 }
 

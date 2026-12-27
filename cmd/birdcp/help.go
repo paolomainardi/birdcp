@@ -75,7 +75,8 @@ var pages = map[string]page{
 		{"birdcp skill", "only print it"},
 	}, ""},
 	"skill install": {"Install the skill that teaches birdcp to your AI agents.", [][2]string{
-		{"birdcp skill install", "also after you update birdcp"},
+		{"birdcp skill install", ""},
+		{"birdcp skill install -f", "after you update birdcp, replaces your changes"},
 		{"birdcp skill install -path ~/.myagent/skills", "for another agent"},
 	}, ""},
 	"version": {"Print the version.", [][2]string{
@@ -122,12 +123,12 @@ var pages = map[string]page{
 		{"birdcp sync ignore ~/project node_modules '*.log'", "leave these out"},
 		{"birdcp sync ignore ~/project", "show what is left out"},
 		{"birdcp sync ignore ~/project -remove '*.log'", "sync them again"},
-	}, "Files that are already on a device stay there."},
+	}, "Files that are already on a device stay there. In a folder that only receives, it counts on this device only."},
 	"sync restore": {"Bring back a file of a synced folder that was changed or deleted.", [][2]string{
 		{"birdcp sync restore", "what can come back"},
 		{"birdcp sync restore ~/notes/todo.md", "choose a version"},
 		{"birdcp sync restore -latest ~/notes/todo.md", "the last one, without a question"},
-	}, "Old versions stay for 30 days on the device that received the change."},
+	}, "The device that received the change keeps the last five versions, for up to 30 days."},
 	"sync pause": {"Stop syncing for a while. Changes wait on both devices.", [][2]string{
 		{"birdcp sync pause", "all the folders"},
 		{"birdcp sync pause ~/photos", "only this one"},

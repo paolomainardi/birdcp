@@ -14,6 +14,7 @@ import (
 	"github.com/paolomainardi/birdcp/internal/history"
 	"github.com/paolomainardi/birdcp/internal/notify"
 	"github.com/paolomainardi/birdcp/internal/receive"
+	"github.com/paolomainardi/birdcp/internal/syncing"
 	"github.com/paolomainardi/birdcp/internal/ui"
 )
 
@@ -34,6 +35,12 @@ func runClip(ctx context.Context, args []string, stdin *os.File, stdout, stderr 
 	}
 	out, errOut := ui.New(stdout), ui.New(stderr)
 	text, device, err := splitClip(args, *file)
+	// An empty variable in a script must not send the clipboard instead.
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "file" && *file == "" && err == nil {
+			err = errors.New("the name after -file is empty, so nothing was sent")
+		}
+	})
 	if err == nil && slices.Equal(text, []string{pipedInput}) && ui.IsTerminal(stdin) {
 		err = fmt.Errorf("there is no output to read: run `<command> | birdcp clip - %s:`", ui.Clean(device))
 	}
@@ -96,7 +103,7 @@ func splitClip(args []string, file string) (text []string, device string, err er
 	case last > 0 && file != "":
 		return nil, "", fmt.Errorf("send a text or a file, not both: run `birdcp clip -file <file> %s:`", ui.Clean(device))
 	case last > 1:
-		return nil, "", fmt.Errorf("a text with spaces needs quotes: run `birdcp clip \"%s\" %s:`", ui.Clean(strings.Join(args[:last], " ")), ui.Clean(device))
+		return nil, "", fmt.Errorf("a text with spaces needs quotes: run `birdcp clip %s %s:`", syncing.Quote(ui.Clean(strings.Join(args[:last], " "))), ui.Clean(device))
 	}
 	return args[:last], device, nil
 }

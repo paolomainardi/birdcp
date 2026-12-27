@@ -26,7 +26,7 @@ type historyOptions struct {
 func historyFlags(fs *flag.FlagSet) historyOptions {
 	return historyOptions{
 		json: fs.Bool("json", false, "print the list as JSON, for scripts and agents"),
-		n:    fs.Int("n", 20, "`number` of files to show, 0 for all"),
+		n:    fs.Int("n", 20, "`number` of entries to show, 0 for all"),
 	}
 }
 

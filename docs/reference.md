@@ -112,7 +112,7 @@ It replaces what is on the clipboard of the other device, and a notification the
 
 - **What it can send.** Plain text and PNG images, up to 32 MB. For anything else, send the file.
 - **Text is always text.** `birdcp clip notes.txt desktop:` sends the words `notes.txt`. Use `-file` for what is in the file.
-- **Quotes.** A text with spaces needs them. Put `--` before a text that starts with `-`.
+- **Quotes.** A text with spaces needs them. Put `--` before a text that starts with `-`. A text that is only `-`, or one word that ends in `:`, needs a pipe: `echo note: | birdcp clip - desktop:`.
 - **Private text.** What you write in a command stays in the history of your shell, and other users of this device can see it. Copy it and run `birdcp clip desktop:`, or use a pipe.
 
 - **Passwords.** When it sends your clipboard, birdcp refuses a one that a password manager marked as secret. Not all of them do.

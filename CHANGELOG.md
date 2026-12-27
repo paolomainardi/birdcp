@@ -11,7 +11,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ### Changed
 
-- A wrong option is explained in one line, without the whole help.
+- A wrong option shows what is wrong and where the help is, without the whole help.
 - `-h` prints to the standard output, so `birdcp sync -h | less` works.
 
 ## [0.6.0] - 2026-12-27
