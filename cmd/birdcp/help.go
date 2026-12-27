@@ -123,7 +123,7 @@ var pages = map[string]page{
 		{"birdcp sync ignore ~/project node_modules '*.log'", "leave these out"},
 		{"birdcp sync ignore ~/project", "show what is left out"},
 		{"birdcp sync ignore ~/project -remove '*.log'", "sync them again"},
-	}, "Files that are already on a device stay there. In a folder that only receives, it counts on this device only."},
+	}, "Files already on a device stay there. In a folder that only receives, it counts only here."},
 	"sync restore": {"Bring back a file of a synced folder that was changed or deleted.", [][2]string{
 		{"birdcp sync restore", "what can come back"},
 		{"birdcp sync restore ~/notes/todo.md", "choose a version"},
