@@ -4,6 +4,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-27
+
 ### Added
 
 - `birdcp clip "see you at 6" desktop:` puts your own text on the clipboard of another device. `-file` sends a PNG image or a text file, and `-` the output of a command.
@@ -117,7 +119,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 - `birdcp completion` prints the completion script for bash, fish and zsh.
 - `birdcp skill` prints a skill that teaches AI coding agents to use birdcp, and `birdcp skill install` installs it.
 
-[Unreleased]: https://github.com/paolomainardi/birdcp/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/paolomainardi/birdcp/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/paolomainardi/birdcp/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/paolomainardi/birdcp/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/paolomainardi/birdcp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/paolomainardi/birdcp/compare/v0.3.0...v0.4.0
