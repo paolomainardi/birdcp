@@ -135,13 +135,13 @@ func TestCompleteSync(t *testing.T) {
 	})
 	list := func() []devices.Device { return []devices.Device{{Name: "desktop"}} }
 	for want, args := range map[string][]string{
-		"accept\tAccept a folder that another device wants to sync.":                               {"sync", ""},
-		"-json\tprint the state as JSON, for scripts and agents": {"sync", "list", "-"},
-		"notes\tfrom desktop":                                    {"sync", "accept", ""},
-		"/h/work\tin sync with desktop":                          {"sync", "stop", ""},
-		"desktop\t":                                              {"sync", "accept", "-from", ""},
-		"desktop:\t":                                             {"sync", "folder", ""},
-		completeFiles:                                            {"sync", "accept", "notes", ""},
+		"accept\tAccept a folder that another device wants to sync.": {"sync", ""},
+		"-json\tprint the state as JSON, for scripts and agents":     {"sync", "list", "-"},
+		"notes\tfrom desktop":           {"sync", "accept", ""},
+		"/h/work\tin sync with desktop": {"sync", "stop", ""},
+		"desktop\t":                     {"sync", "accept", "-from", ""},
+		"desktop:\t":                    {"sync", "folder", ""},
+		completeFiles:                   {"sync", "accept", "notes", ""},
 	} {
 		if got := candidates(args, list); !slices.Contains(got, want) {
 			t.Errorf("%q: missing %q in %q", args, want, got)
