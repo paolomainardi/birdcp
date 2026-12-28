@@ -112,7 +112,7 @@ git log -1 | birdcp clip - desktop:     # the output of a command
 It replaces what is on the clipboard of the other device, and a notification there says which device it came from. The clipboard of this device does not change.
 
 - **What it can send.** Plain text and PNG, JPG and GIF images, up to 32 MB. For anything else, send the file.
-- **JPG and GIF.** They arrive as PNG, which every program can paste. A photo can grow several times, so a very large one may not fit. An animated GIF arrives as its first picture.
+- **JPG and GIF.** They arrive as PNG, which every program can paste. A photo can grow several times, and the 32 MB count after that, so a very large one may not fit. The limit is 50 megapixels. An animated GIF arrives as its first picture.
 - **Text is always text.** `birdcp clip notes.txt desktop:` sends the words `notes.txt`. Use `-file` for what is in the file.
 - **Quotes.** A text with spaces needs them. Put `--` before a text that starts with `-`. A text that is only `-`, or one word that ends in `:` (birdcp reads it as a device), needs a pipe: `echo note: | birdcp clip - desktop:`.
 - **Private text.** What you write in a command stays in the history of your shell, and other users of this device can see it. Copy it and run `birdcp clip desktop:`, or use a pipe.

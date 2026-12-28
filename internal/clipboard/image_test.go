@@ -95,10 +95,34 @@ func TestToPNG(t *testing.T) {
 	if err != nil || !bytes.HasPrefix(data, pngStart) {
 		t.Errorf("GIF: %v", err)
 	}
-	for _, same := range []string{"", "text", string(pngStart) + "rest", "a\x00b"} {
+	for _, same := range []string{"", "text", "GIF8 is a file signature", string(pngStart) + "rest", "a\x00b"} {
 		if got, err := toPNG([]byte(same)); err != nil || string(got) != same {
 			t.Errorf("%q: got %q, %v", same, got, err)
 		}
+	}
+	// A first picture that covers a part keeps its place.
+	var part bytes.Buffer
+	small := image.NewPaletted(image.Rect(4, 5, 6, 7), color.Palette{color.White})
+	if err := gif.EncodeAll(&part, &gif.GIF{Image: []*image.Paletted{small}, Delay: []int{0}, Config: image.Config{Width: 10, Height: 12}}); err != nil {
+		t.Fatal(err)
+	}
+	if data, err = toPNG(part.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, a := img.At(4, 5).RGBA(); img.Bounds() != image.Rect(0, 0, 10, 12) || a == 0 {
+		t.Errorf("part: %v, alpha %x", img.Bounds(), a)
+	}
+	if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
+		t.Error("the rest of the GIF is not transparent")
+	}
+	// Any number of 0xff can come before a segment.
+	photo := jpegOf(t, "II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00")
+	if got := orientation(append([]byte("\xff\xd8\xff\xff"), photo[2:]...)); got != 6 {
+		t.Errorf("padding: orientation %d", got)
 	}
 	whole := jpegOf(t, "")
 	for name, bad := range map[string][]byte{"JPG start": whole[:4], "half a JPG": whole[:len(whole)/2], "GIF start": []byte("GIF89a")} {

@@ -176,7 +176,7 @@ func clipFrom(ctx context.Context, from io.Reader, name string) (clipboard.Conte
 	case errors.Is(err, clipboard.ErrEmpty):
 		return content, fmt.Errorf("%s is empty, so nothing was sent", name)
 	case errors.Is(err, clipboard.ErrPixels):
-		return content, fmt.Errorf("%s has too many pixels for a clipboard: run `birdcp <file> <device>:` to send a file", name)
+		return content, fmt.Errorf("%s is too large for a clipboard as a PNG image: run `birdcp <file> <device>:` to send a file", name)
 	case errors.Is(err, clipboard.ErrLarge):
 		return content, fmt.Errorf("%s has more than %d MB, too much for a clipboard: run `birdcp <file> <device>:` to send a file", name, clipboard.MaxSize>>20)
 	case errors.Is(err, clipboard.ErrImage):
