@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/paolomainardi/birdcp/internal/clipboard"
 	"github.com/paolomainardi/birdcp/internal/devices"
 	"github.com/paolomainardi/birdcp/internal/inbox"
 	"github.com/paolomainardi/birdcp/internal/netbird"
@@ -49,6 +50,8 @@ func setupTwo(t *testing.T) {
 	}
 }
 
+func noSession(context.Context, clipboard.Content) error { return clipboard.ErrNoSession }
+
 // listen starts a receiver and returns its inbox.
 func listen(t *testing.T, addr string) string {
 	t.Helper()
@@ -62,7 +65,7 @@ func listen(t *testing.T, addr string) string {
 	if err != nil {
 		t.Skipf("no second loopback address: %v", err)
 	}
-	s := &receive.Server{Inbox: in, Dir: "~/inbox", Log: slog.New(slog.DiscardHandler), Authorize: func(_ context.Context, a netip.Addr) (devices.Device, error) {
+	s := &receive.Server{Inbox: in, Dir: "~/inbox", Log: slog.New(slog.DiscardHandler), Clipboard: noSession, Authorize: func(_ context.Context, a netip.Addr) (devices.Device, error) {
 		return devices.Device{Name: "laptop", IP: a}, nil
 	}}
 	ctx, cancel := context.WithCancel(context.Background())

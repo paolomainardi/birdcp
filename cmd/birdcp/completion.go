@@ -180,8 +180,9 @@ func candidates(args []string, list func() []devices.Device) []string {
 	switch {
 	case strings.HasPrefix(current, "-"):
 		return flagCandidates(fs)
-	case command == "clip" && positional == 1 && !strings.HasSuffix(words[len(words)-1], ":"),
-		(command == "clip" || command == "history") && positional == 0:
+	case command == "clip":
+		return targetCandidates(words, list())
+	case command == "history" && positional == 0:
 		return deviceCandidates(list(), ":")
 	case syncCommand == "list":
 		return nil
@@ -205,13 +206,16 @@ func candidates(args []string, list func() []devices.Device) []string {
 		return []string{completeFiles}
 	}
 	if isCopy {
-		return targetCandidates(words, list())
+		out := targetCandidates(words, list())
+		if slices.Contains(words, pipedInput) || slices.ContainsFunc(words, isTarget) {
+			return out // only devices can follow
+		}
+		return append(out, completeFiles)
 	}
 	return append(deviceCandidates(list(), ":"), completeFiles)
 }
 
-// targetCandidates offers the devices that are not in words yet. After the
-// first one, only devices can follow.
+// targetCandidates offers the devices that are not in words yet.
 func targetCandidates(words []string, list []devices.Device) []string {
 	var used []string
 	for _, word := range words {
@@ -233,14 +237,10 @@ func targetCandidates(words []string, list []devices.Device) []string {
 	if !namedAll(list) {
 		out = append(out, allDevices+":\tevery other device that is ready")
 	}
-	out = slices.DeleteFunc(out, func(c string) bool {
+	return slices.DeleteFunc(out, func(c string) bool {
 		name, _, _ := strings.Cut(c, "\t")
 		return slices.Contains(used, name)
 	})
-	if piped || slices.ContainsFunc(used, isTarget) {
-		return out
-	}
-	return append(out, completeFiles)
 }
 
 func deviceCandidates(list []devices.Device, end string) []string {

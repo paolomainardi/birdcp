@@ -64,15 +64,23 @@ func (e *UnavailableError) Error() string {
 // ErrNoSession means that nobody uses the desktop of this device now.
 var ErrNoSession error = &UnavailableError{Reason: "there is no desktop session"}
 
-// New finds the type of the data. Check says whether it can be sent.
-func New(data []byte) Content {
-	if bytes.HasPrefix(data, pngStart) {
-		return Content{PNG, data}
+// New finds the type of the data, and converts JPG and GIF images to PNG. The
+// error says why it cannot be sent.
+func New(data []byte) (Content, error) {
+	if len(data) > MaxSize {
+		return Content{}, ErrLarge
 	}
-	if bytes.IndexByte(data, 0) >= 0 {
-		return Content{"", data}
+	// A text can start like a GIF, but an image is never valid text.
+	if bytes.IndexByte(data, 0) < 0 && utf8.Valid(data) {
+		c := Content{Text, data}
+		return c, c.Check()
 	}
-	return Content{Text, data}
+	data, err := toPNG(data)
+	if err != nil {
+		return Content{}, err
+	}
+	c := Content{PNG, data}
+	return c, c.Check()
 }
 
 var pngStart = []byte("\x89PNG\r\n\x1a\n")

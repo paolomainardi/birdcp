@@ -14,27 +14,30 @@ import (
 )
 
 func TestSplitClip(t *testing.T) {
-	for _, tc := range []struct{ args, file, text, device, problem string }{
-		{args: "desktop:", device: "desktop"},
-		{args: "see you at 6|desktop:", text: "see you at 6", device: "desktop"},
-		{args: "at 6:|desktop:", text: "at 6:", device: "desktop"},
-		{args: "-|desktop:", text: "-", device: "desktop"},
-		{args: "desktop:", file: "logo.png", device: "desktop"},
+	for _, tc := range []struct{ args, file, text, devices, problem string }{
+		{args: "desktop:", devices: "desktop"},
+		{args: "see you at 6|desktop:", text: "see you at 6", devices: "desktop"},
+		{args: "at 6:|desktop:", text: "at 6:", devices: "desktop"},
+		{args: "-|desktop:", text: "-", devices: "desktop"},
+		{args: "desktop:", file: "logo.png", devices: "desktop"},
 		{args: "hello", problem: "the last word must be the device"},
 		{args: ":", problem: "the device name is missing"},
-		{args: "laptop:|desktop:", problem: "one device at a time"},
+		{args: "laptop:|desktop:", devices: "laptop desktop"},
+		{args: "hello|laptop:|all:", text: "hello", devices: "laptop all"},
+		{args: "https://a/b:|desktop:", text: "https://a/b:", devices: "desktop"},
+		{args: "hello|:|desktop:", problem: "the device name is missing"},
 		{args: "hello|desktop:", file: "logo.png", problem: "not both"},
 		{args: "see|you|desktop:", problem: `birdcp clip 'see you' desktop:`},
 	} {
-		text, device, err := splitClip(strings.Split(tc.args, "|"), tc.file)
+		text, names, err := splitClip(strings.Split(tc.args, "|"), tc.file)
 		if tc.problem != "" {
 			if err == nil || !strings.Contains(err.Error(), tc.problem) {
 				t.Errorf("%s: err = %v, want %q", tc.args, err, tc.problem)
 			}
 			continue
 		}
-		if err != nil || strings.Join(text, "|") != tc.text || device != tc.device {
-			t.Errorf("%s: got %q, %q, %v", tc.args, text, device, err)
+		if err != nil || strings.Join(text, "|") != tc.text || strings.Join(names, " ") != tc.devices {
+			t.Errorf("%s: got %q, %q, %v", tc.args, text, names, err)
 		}
 	}
 }
@@ -51,12 +54,13 @@ func TestClipContent(t *testing.T) {
 	for _, tc := range []struct{ text, file, stdin, kind, data, problem string }{
 		{text: "hello", kind: clipboard.Text, data: "hello"},
 		{text: "a.txt", kind: clipboard.Text, data: "a.txt"}, // never the file
+		{text: "GIF89a is a text", kind: clipboard.Text, data: "GIF89a is a text"},
 		{text: "-", stdin: "piped\n", kind: clipboard.Text, data: "piped\n"},
 		{text: "-", stdin: png, kind: clipboard.PNG, data: png},
 		{file: "logo.png", kind: clipboard.PNG, data: png},
 		{file: "a.txt", kind: clipboard.Text, data: "from a file"},
-		{file: "photo.jpg", problem: "is not text and not a PNG image"},
-		{file: "zero", problem: "is not text and not a PNG image"},
+		{file: "photo.jpg", problem: "does not open"},
+		{file: "zero", problem: "is not text and not a PNG, JPG or GIF image"},
 		{file: "missing", problem: "no such file"},
 		{text: "", problem: "the text is empty"},
 		{text: "-", problem: "the output of the command is empty"},
@@ -92,5 +96,33 @@ func TestClipStopsWhileReading(t *testing.T) {
 	cancel()
 	if _, err := clipContent(ctx, []string{"-"}, "", silent); err == nil {
 		t.Fatal("did not stop")
+	}
+}
+
+func TestClipToSeveral(t *testing.T) {
+	setupTwo(t)
+	desktop, renamed := listen(t, "127.0.0.2"), listen(t, "127.0.0.4")
+	var out bytes.Buffer
+	if err := run(t.Context(), []string{"clip", "-port", testPort, "hello", "desktop:", "desk:", "renamed:"}, &out, &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	// These receivers have no desktop session, so they keep a file.
+	if a, b := received(t, desktop), received(t, renamed); a != "clipboard.txt" || b != a {
+		t.Errorf("received %q and %q", a, b)
+	}
+}
+
+func TestClipOneDeviceFails(t *testing.T) {
+	setupTwo(t)
+	renamed := listen(t, "127.0.0.4")
+	var out bytes.Buffer
+	err := run(t.Context(), []string{"clip", "-port", testPort, "hello", "desktop:", "renamed:"}, &out, &out)
+	if !errors.Is(err, errFailed) || received(t, renamed) != "clipboard.txt" {
+		t.Errorf("err = %v, received %q", err, received(t, renamed))
+	}
+	for _, want := range []string{"✗ desktop  ", "send it again, to desktop: only\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in\n%s", want, out.String())
+		}
 	}
 }

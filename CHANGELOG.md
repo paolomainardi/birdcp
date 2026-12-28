@@ -4,6 +4,11 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and 
 
 ## [Unreleased]
 
+### Added
+
+- `birdcp clip -file photo.jpg desktop:` accepts JPG and GIF images. They arrive as PNG, and an animated GIF as its first picture.
+- `birdcp clip desktop: laptop:` sends to several devices, and `all:` to every other device that is ready.
+
 ## [0.7.0] - 2026-12-27
 
 ### Added

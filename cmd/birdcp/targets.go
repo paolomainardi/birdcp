@@ -37,19 +37,14 @@ type target struct {
 // written as "device:". A file with such a name is written as "./name:". It is
 // never guessed: "*" can add one that looks like a device.
 func splitTargets(args []string) (paths, names []string, err error) {
-	first := len(args)
-	for first > 0 && isTarget(args[first-1]) {
-		first--
+	paths, names, err = cutTargets(args, isTarget)
+	if err != nil {
+		return nil, nil, err
 	}
-	paths = args[:first]
-	for i, arg := range args[first:] {
-		switch {
-		case arg == ":":
-			return nil, nil, errors.New("the device name is missing before \":\": run `birdcp devices` to list them")
-		case exists(arg) && (first+i < len(args)-1 || isAll(arg[:len(arg)-1])):
-			return nil, nil, fmt.Errorf("\"%s\" can be a device or the file in this folder: run it again with \"./%[1]s\" to send the file, or from another folder to use the device", ui.Clean(arg))
+	for i, name := range names {
+		if exists(name+":") && (i < len(names)-1 || isAll(name)) {
+			return nil, nil, fmt.Errorf("\"%s\" can be a device or the file in this folder: run it again with \"./%[1]s\" to send the file, or from another folder to use the device", ui.Clean(name+":"))
 		}
-		names = append(names, strings.TrimSuffix(arg, ":"))
 	}
 	switch {
 	case len(names) == 0:
@@ -58,6 +53,21 @@ func splitTargets(args []string) (paths, names []string, err error) {
 		return nil, nil, fmt.Errorf("nothing to copy: run `birdcp <file> %s`", strings.Join(args, " "))
 	}
 	return paths, names, nil
+}
+
+// cutTargets cuts the devices off the end of args.
+func cutTargets(args []string, isDevice func(string) bool) (rest, names []string, err error) {
+	first := len(args)
+	for first > 0 && isDevice(args[first-1]) {
+		first--
+	}
+	for _, arg := range args[first:] {
+		if arg == ":" {
+			return nil, nil, errors.New("the device name is missing before \":\": run `birdcp devices` to list them")
+		}
+		names = append(names, strings.TrimSuffix(arg, ":"))
+	}
+	return args[:first], names, nil
 }
 
 func isTarget(arg string) bool { return strings.HasSuffix(arg, ":") && !strings.Contains(arg, "/") }
@@ -173,21 +183,14 @@ func sendToEach(ctx context.Context, to []target, files parcel, stdout, stderr i
 	if len(to) == 1 {
 		return sendAll(ctx, to[0], files, out, errOut)
 	}
-	var failed []string
-	for i, t := range to {
+	failed, err := eachTarget(ctx, to, func(i int, t target) error {
 		if i > 0 {
 			out.Line()
 		}
-		err := sendAll(ctx, t, files, out, errOut)
-		if ctx.Err() != nil {
-			for _, rest := range to[i:] {
-				failed = append(failed, rest.name)
-			}
-			return fmt.Errorf("stopped: run the command again for %s only", targetList(failed))
-		}
-		if err != nil {
-			failed = append(failed, t.name)
-		}
+		return sendAll(ctx, t, files, out, errOut)
+	})
+	if err != nil {
+		return err
 	}
 	out.Line()
 	if len(failed) > 0 {
@@ -197,6 +200,24 @@ func sendToEach(ctx context.Context, to []target, files parcel, stdout, stderr i
 	}
 	out.OK(fmt.Sprintf("Sent to %d devices", len(to)))
 	return nil
+}
+
+// eachTarget calls send for one device after the other, and returns the names
+// of those that failed.
+func eachTarget(ctx context.Context, to []target, send func(int, target) error) (failed []string, err error) {
+	for i, t := range to {
+		err := send(i, t)
+		if ctx.Err() != nil {
+			for _, rest := range to[i:] {
+				failed = append(failed, rest.name)
+			}
+			return nil, fmt.Errorf("stopped: run the command again for %s only", targetList(failed))
+		}
+		if err != nil {
+			failed = append(failed, t.name)
+		}
+	}
+	return failed, nil
 }
 
 func targetList(names []string) string { return strings.Join(names, ": ") + ":" }

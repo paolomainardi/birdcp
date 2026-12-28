@@ -19,7 +19,7 @@ import (
 )
 
 func clipFileFlag(fs *flag.FlagSet) *string {
-	return fs.String("file", "", "send this PNG image or text `file`")
+	return fs.String("file", "", "send this image or text `file`")
 }
 
 func runClip(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.Writer) error {
@@ -34,7 +34,7 @@ func runClip(ctx context.Context, args []string, stdin *os.File, stdout, stderr 
 		return errUsage
 	}
 	out, errOut := ui.New(stdout), ui.New(stderr)
-	text, device, err := splitClip(args, *file)
+	text, names, err := splitClip(args, *file)
 	// An empty variable in a script must not send the clipboard instead.
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "file" && *file == "" && err == nil {
@@ -42,7 +42,7 @@ func runClip(ctx context.Context, args []string, stdin *os.File, stdout, stderr 
 		}
 	})
 	if err == nil && slices.Equal(text, []string{pipedInput}) && ui.IsTerminal(stdin) {
-		err = fmt.Errorf("there is no output to read: run `<command> | birdcp clip - %s:`", ui.Clean(device))
+		err = fmt.Errorf("there is no output to read: run `<command> | birdcp clip - %s`", ui.Clean(targetList(names)))
 	}
 	if err != nil {
 		printError(errOut, err)
@@ -52,11 +52,10 @@ func runClip(ctx context.Context, args []string, stdin *os.File, stdout, stderr 
 	if err != nil {
 		return err
 	}
-	d, err := findDevice(snap, device)
-	if err != nil {
-		return err
+	to, skipped, err := findTargets(ctx, snap, st, names, *port)
+	for _, s := range skipped {
+		out.Warn("Skipped " + s)
 	}
-	client, err := newClient(snap, st, d, *port)
 	if err != nil {
 		return err
 	}
@@ -64,48 +63,69 @@ func runClip(ctx context.Context, args []string, stdin *os.File, stdout, stderr 
 	if err != nil {
 		return err
 	}
-	stop := func() {}
-	if errOut.Live {
-		stop = errOut.Spin("Sending")
+	defer announceUpdate(ctx, stdout, stderr)
+	if len(to) == 1 {
+		return clipTo(ctx, to[0], content, out, errOut)
 	}
-	reply, err := client.Clipboard(ctx, content)
-	stop()
+	failed, err := eachTarget(ctx, to, func(_ int, t target) error {
+		err := clipTo(ctx, t, content, out, errOut)
+		if err != nil && ctx.Err() == nil {
+			printError(errOut, fmt.Errorf("%s  %w", t.name, err))
+		}
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	defer announceUpdate(ctx, stdout, stderr)
-	what := map[string]string{"text": "Text", "image": "Image"}[content.Kind()]
-	size := out.Dim("    " + ui.Size(int64(len(content.Data))))
-	if reply.Copied {
-		out.OK(what + " is on the clipboard of " + out.Bold(d.Name) + size)
-		return nil
-	}
-	out.Warn(what + " saved as a file on " + out.Bold(d.Name) + ": " + ui.Clean(reply.Reason) + size)
-	out.Line(out.Dim("In "), ui.Clean(reply.Dir+"/"+reply.Name))
-	if clipboard.IsInstall(reply.Install) {
-		out.Hint("on " + d.Name + ", run `" + reply.Install + "`")
+	if len(failed) > 0 {
+		errOut.Hint("send it again, to " + targetList(failed) + " only")
+		return errFailed
 	}
 	return nil
 }
 
-// splitClip separates the device from the user's own text, which has one item
-// or none.
-func splitClip(args []string, file string) (text []string, device string, err error) {
-	last := len(args) - 1
-	device, ok := strings.CutSuffix(args[last], ":")
-	switch {
-	case !ok:
-		return nil, "", errors.New("the last word must be the device, with a \":\" at the end: run `birdcp clip -h` for examples")
-	case device == "":
-		return nil, "", errors.New("the device name is missing before \":\": run `birdcp devices` to list them")
-	case last > 0 && strings.HasSuffix(args[last-1], ":") && !strings.Contains(args[last-1], " "):
-		return nil, "", errors.New("the clipboard goes to one device at a time: run `birdcp clip` once for each")
-	case last > 0 && file != "":
-		return nil, "", fmt.Errorf("send a text or a file, not both: run `birdcp clip -file <file> %s:`", ui.Clean(device))
-	case last > 1:
-		return nil, "", fmt.Errorf("a text with spaces needs quotes: run `birdcp clip %s %s:`", syncing.Quote(ui.Clean(strings.Join(args[:last], " "))), ui.Clean(device))
+// clipTo sends the content to one device.
+func clipTo(ctx context.Context, to target, content clipboard.Content, out, errOut *ui.UI) error {
+	stop := func() {}
+	if errOut.Live {
+		stop = errOut.Spin("Sending")
 	}
-	return args[:last], device, nil
+	reply, err := to.client.Clipboard(ctx, content)
+	stop()
+	if err != nil {
+		return err
+	}
+	what := map[string]string{"text": "Text", "image": "Image"}[content.Kind()]
+	size := out.Dim("    " + ui.Size(int64(len(content.Data))))
+	if reply.Copied {
+		out.OK(what + " is on the clipboard of " + out.Bold(to.name) + size)
+		return nil
+	}
+	out.Warn(what + " saved as a file on " + out.Bold(to.name) + ": " + ui.Clean(reply.Reason) + size)
+	out.Line(out.Dim("In "), ui.Clean(reply.Dir+"/"+reply.Name))
+	if clipboard.IsInstall(reply.Install) {
+		out.Hint("on " + to.name + ", run `" + reply.Install + "`")
+	}
+	return nil
+}
+
+// splitClip separates the devices at the end from the user's own text, which
+// has one item or none.
+func splitClip(args []string, file string) (text, names []string, err error) {
+	text, names, err = cutTargets(args, func(arg string) bool { return isTarget(arg) && !strings.Contains(arg, " ") })
+	if err != nil {
+		return nil, nil, err
+	}
+	to := ui.Clean(targetList(names))
+	switch {
+	case len(names) == 0:
+		return nil, nil, errors.New("the last word must be the device, with a \":\" at the end: run `birdcp clip -h` for examples")
+	case len(text) > 0 && file != "":
+		return nil, nil, fmt.Errorf("send a text or a file, not both: run `birdcp clip -file <file> %s`", to)
+	case len(text) > 1:
+		return nil, nil, fmt.Errorf("a text with spaces needs quotes: run `birdcp clip %s %s`", syncing.Quote(ui.Clean(strings.Join(text, " "))), to)
+	}
+	return text, names, nil
 }
 
 // clipContent reads what to send: a file, the user's own text, the output of
@@ -151,14 +171,18 @@ func clipFrom(ctx context.Context, from io.Reader, name string) (clipboard.Conte
 	if r.err != nil {
 		return clipboard.Content{}, fmt.Errorf("cannot read %s: %w", name, r.err)
 	}
-	content := clipboard.New(r.data)
-	switch err := content.Check(); {
+	content, err := clipboard.New(r.data)
+	switch {
 	case errors.Is(err, clipboard.ErrEmpty):
 		return content, fmt.Errorf("%s is empty, so nothing was sent", name)
+	case errors.Is(err, clipboard.ErrPixels):
+		return content, fmt.Errorf("%s is too large for a clipboard as a PNG image: run `birdcp <file> <device>:` to send a file", name)
 	case errors.Is(err, clipboard.ErrLarge):
 		return content, fmt.Errorf("%s has more than %d MB, too much for a clipboard: run `birdcp <file> <device>:` to send a file", name, clipboard.MaxSize>>20)
+	case errors.Is(err, clipboard.ErrImage):
+		return content, fmt.Errorf("%s is an image that does not open, so nothing was sent", name)
 	case err != nil:
-		return content, fmt.Errorf("%s is not text and not a PNG image: run `birdcp <file> <device>:` to send it as a file", name)
+		return content, fmt.Errorf("%s is not text and not a PNG, JPG or GIF image: run `birdcp <file> <device>:` to send it as a file", name)
 	}
 	return content, nil
 }

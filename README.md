@@ -126,9 +126,11 @@ It can also be something you didn't copy:
 
 ```sh
 birdcp clip "see you at 6" desktop:     # your own text
-birdcp clip -file logo.png desktop:     # a PNG image, or a text file
+birdcp clip -file photo.jpg desktop:    # a PNG, JPG or GIF image, or a text file
 git log -1 | birdcp clip - desktop:     # the output of a command
 ```
+
+Name more devices to send to all of them: `birdcp clip desktop: laptop:`.
 
 birdcp refuses what a password manager marked as secret. A device without a desktop saves the clipboard as a file instead. [More about the clipboard](docs/reference.md#clipboard), and how to turn it off.
 
