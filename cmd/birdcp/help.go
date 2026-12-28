@@ -42,7 +42,8 @@ var pages = map[string]page{
 	"clip": {"Put text or an image on the clipboard of another device.", [][2]string{
 		{"birdcp clip desktop:", "what you just copied"},
 		{"birdcp clip \"see you at 6\" desktop:", "this text"},
-		{"birdcp clip -file logo.png desktop:", "this PNG image, or a text file"},
+		{"birdcp clip -file logo.png desktop:", "this image, or a text file"},
+		{"birdcp clip desktop: laptop:", "to two devices, or all: for every one that is ready"},
 		{"git log -1 | birdcp clip - desktop:", "the output of a command"},
 	}, "It replaces what is on the clipboard there. The one of this device does not change."},
 	"history": {"Show what this device received, the newest first.", [][2]string{

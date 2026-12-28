@@ -173,21 +173,14 @@ func sendToEach(ctx context.Context, to []target, files parcel, stdout, stderr i
 	if len(to) == 1 {
 		return sendAll(ctx, to[0], files, out, errOut)
 	}
-	var failed []string
-	for i, t := range to {
+	failed, err := eachTarget(ctx, to, func(i int, t target) error {
 		if i > 0 {
 			out.Line()
 		}
-		err := sendAll(ctx, t, files, out, errOut)
-		if ctx.Err() != nil {
-			for _, rest := range to[i:] {
-				failed = append(failed, rest.name)
-			}
-			return fmt.Errorf("stopped: run the command again for %s only", targetList(failed))
-		}
-		if err != nil {
-			failed = append(failed, t.name)
-		}
+		return sendAll(ctx, t, files, out, errOut)
+	})
+	if err != nil {
+		return err
 	}
 	out.Line()
 	if len(failed) > 0 {
@@ -197,6 +190,24 @@ func sendToEach(ctx context.Context, to []target, files parcel, stdout, stderr i
 	}
 	out.OK(fmt.Sprintf("Sent to %d devices", len(to)))
 	return nil
+}
+
+// eachTarget calls send for one device after the other, and returns the names
+// of those that failed.
+func eachTarget(ctx context.Context, to []target, send func(int, target) error) (failed []string, err error) {
+	for i, t := range to {
+		err := send(i, t)
+		if ctx.Err() != nil {
+			for _, rest := range to[i:] {
+				failed = append(failed, rest.name)
+			}
+			return nil, fmt.Errorf("stopped: run the command again for %s only", targetList(failed))
+		}
+		if err != nil {
+			failed = append(failed, t.name)
+		}
+	}
+	return failed, nil
 }
 
 func targetList(names []string) string { return strings.Join(names, ": ") + ":" }

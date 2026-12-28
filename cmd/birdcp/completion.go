@@ -180,8 +180,9 @@ func candidates(args []string, list func() []devices.Device) []string {
 	switch {
 	case strings.HasPrefix(current, "-"):
 		return flagCandidates(fs)
-	case command == "clip" && positional == 1 && !strings.HasSuffix(words[len(words)-1], ":"),
-		(command == "clip" || command == "history") && positional == 0:
+	case command == "clip":
+		return slices.DeleteFunc(targetCandidates(words, list()), func(c string) bool { return c == completeFiles })
+	case command == "history" && positional == 0:
 		return deviceCandidates(list(), ":")
 	case syncCommand == "list":
 		return nil

@@ -34,7 +34,7 @@ The receiver replaces its clipboard without asking. It accepts the request only 
 
 `-no-clipboard` on `birdcp receive` and `birdcp service install` turns this off. The sender then learns that the other device does not accept a clipboard.
 
-Only UTF-8 text and PNG images travel, up to 32 MB, with the same checksum as files. Formatted text and other formats are refused, because the program that reads them on the other side interprets them.
+Only UTF-8 text and PNG images travel, up to 32 MB, with the same checksum as files. Formatted text and other formats are refused, because the program that reads them on the other side interprets them. The sender converts JPG and GIF files to PNG first (added on 2026-12-28).
 
 birdcp uses the clipboard tools of the system. Content reaches them through standard input or a private temporary file, never through arguments. When there is no session or no tool, the receiver saves the content in the inbox as a new file and the sender says why.
 
