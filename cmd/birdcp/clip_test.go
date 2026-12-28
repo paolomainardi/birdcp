@@ -54,6 +54,7 @@ func TestClipContent(t *testing.T) {
 	for _, tc := range []struct{ text, file, stdin, kind, data, problem string }{
 		{text: "hello", kind: clipboard.Text, data: "hello"},
 		{text: "a.txt", kind: clipboard.Text, data: "a.txt"}, // never the file
+		{text: "GIF89a is a text", kind: clipboard.Text, data: "GIF89a is a text"},
 		{text: "-", stdin: "piped\n", kind: clipboard.Text, data: "piped\n"},
 		{text: "-", stdin: png, kind: clipboard.PNG, data: png},
 		{file: "logo.png", kind: clipboard.PNG, data: png},

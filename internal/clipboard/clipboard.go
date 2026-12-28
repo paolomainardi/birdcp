@@ -70,17 +70,16 @@ func New(data []byte) (Content, error) {
 	if len(data) > MaxSize {
 		return Content{}, ErrLarge
 	}
+	// A text can start like a GIF, but an image is never valid text.
+	if bytes.IndexByte(data, 0) < 0 && utf8.Valid(data) {
+		c := Content{Text, data}
+		return c, c.Check()
+	}
 	data, err := toPNG(data)
 	if err != nil {
 		return Content{}, err
 	}
-	c := Content{Type: Text, Data: data}
-	switch {
-	case bytes.HasPrefix(data, pngStart):
-		c.Type = PNG
-	case bytes.IndexByte(data, 0) >= 0:
-		c.Type = ""
-	}
+	c := Content{PNG, data}
 	return c, c.Check()
 }
 
