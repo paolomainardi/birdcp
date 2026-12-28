@@ -62,7 +62,7 @@ func TestToPNGTurnsPhotos(t *testing.T) {
 		"cut":          {big(6)[:15], wide, false, false},
 		"far":          {"MM\x00\x2a\xff\xff\xff\xff", wide, false, false},
 	} {
-		data, err := ToPNG(jpegOf(t, tc.exif))
+		data, err := toPNG(jpegOf(t, tc.exif))
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
@@ -91,23 +91,23 @@ func TestToPNG(t *testing.T) {
 	if err := gif.EncodeAll(&animation, &gif.GIF{Image: []*image.Paletted{frame, frame}, Delay: []int{1, 1}}); err != nil {
 		t.Fatal(err)
 	}
-	data, err := ToPNG(animation.Bytes())
-	if err != nil || New(data).Type != PNG {
+	data, err := toPNG(animation.Bytes())
+	if err != nil || !bytes.HasPrefix(data, pngStart) {
 		t.Errorf("GIF: %v", err)
 	}
 	for _, same := range []string{"", "text", string(pngStart) + "rest", "a\x00b"} {
-		if got, err := ToPNG([]byte(same)); err != nil || string(got) != same {
+		if got, err := toPNG([]byte(same)); err != nil || string(got) != same {
 			t.Errorf("%q: got %q, %v", same, got, err)
 		}
 	}
 	whole := jpegOf(t, "")
 	for name, bad := range map[string][]byte{"JPG start": whole[:4], "half a JPG": whole[:len(whole)/2], "GIF start": []byte("GIF89a")} {
-		if _, err := ToPNG(bad); !errors.Is(err, ErrImage) {
+		if _, err := toPNG(bad); !errors.Is(err, ErrImage) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// 65535 x 65535 pixels in a few bytes.
-	if _, err := ToPNG([]byte("GIF89a\xff\xff\xff\xff\x00\x00\x00")); !errors.Is(err, ErrLarge) {
+	if _, err := toPNG([]byte("GIF89a\xff\xff\xff\xff\x00\x00\x00")); !errors.Is(err, ErrPixels) {
 		t.Errorf("huge: %v", err)
 	}
 }

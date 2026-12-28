@@ -37,19 +37,14 @@ type target struct {
 // written as "device:". A file with such a name is written as "./name:". It is
 // never guessed: "*" can add one that looks like a device.
 func splitTargets(args []string) (paths, names []string, err error) {
-	first := len(args)
-	for first > 0 && isTarget(args[first-1]) {
-		first--
+	paths, names, err = cutTargets(args, isTarget)
+	if err != nil {
+		return nil, nil, err
 	}
-	paths = args[:first]
-	for i, arg := range args[first:] {
-		switch {
-		case arg == ":":
-			return nil, nil, errors.New("the device name is missing before \":\": run `birdcp devices` to list them")
-		case exists(arg) && (first+i < len(args)-1 || isAll(arg[:len(arg)-1])):
-			return nil, nil, fmt.Errorf("\"%s\" can be a device or the file in this folder: run it again with \"./%[1]s\" to send the file, or from another folder to use the device", ui.Clean(arg))
+	for i, name := range names {
+		if exists(name+":") && (i < len(names)-1 || isAll(name)) {
+			return nil, nil, fmt.Errorf("\"%s\" can be a device or the file in this folder: run it again with \"./%[1]s\" to send the file, or from another folder to use the device", ui.Clean(name+":"))
 		}
-		names = append(names, strings.TrimSuffix(arg, ":"))
 	}
 	switch {
 	case len(names) == 0:
@@ -58,6 +53,21 @@ func splitTargets(args []string) (paths, names []string, err error) {
 		return nil, nil, fmt.Errorf("nothing to copy: run `birdcp <file> %s`", strings.Join(args, " "))
 	}
 	return paths, names, nil
+}
+
+// cutTargets cuts the devices off the end of args.
+func cutTargets(args []string, isDevice func(string) bool) (rest, names []string, err error) {
+	first := len(args)
+	for first > 0 && isDevice(args[first-1]) {
+		first--
+	}
+	for _, arg := range args[first:] {
+		if arg == ":" {
+			return nil, nil, errors.New("the device name is missing before \":\": run `birdcp devices` to list them")
+		}
+		names = append(names, strings.TrimSuffix(arg, ":"))
+	}
+	return args[:first], names, nil
 }
 
 func isTarget(arg string) bool { return strings.HasSuffix(arg, ":") && !strings.Contains(arg, "/") }

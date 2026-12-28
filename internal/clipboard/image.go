@@ -5,57 +5,48 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
-	"image/gif"
-	"image/jpeg"
+	"image/draw"
+	_ "image/gif" // for image.Decode
+	_ "image/jpeg"
 	"image/png"
 )
 
 // maxPixels keeps a small file from filling the memory when it opens.
 const maxPixels = 100_000_000
 
-// ErrImage means that the image cannot be opened.
-var ErrImage = errors.New("the image is damaged")
+// What can be wrong with an image that needs a conversion.
+var (
+	ErrImage  = errors.New("the image is damaged")
+	ErrPixels = errors.New("the image has too many pixels for a clipboard")
+)
 
-// ToPNG converts a JPG or GIF image, and returns other data as it is. PNG is
+// toPNG converts a JPG or GIF image, and returns other data as it is. PNG is
 // the one image that every program can paste. An animation keeps its first
 // picture only.
-func ToPNG(data []byte) ([]byte, error) {
-	var size func([]byte) (image.Config, error)
-	var open func([]byte) (image.Image, error)
-	switch {
-	case len(data) > MaxSize:
-		return nil, ErrLarge
-	case bytes.HasPrefix(data, []byte("\xff\xd8\xff")):
-		size = func(b []byte) (image.Config, error) { return jpeg.DecodeConfig(bytes.NewReader(b)) }
-		open = func(b []byte) (image.Image, error) {
-			img, err := jpeg.Decode(bytes.NewReader(b))
-			if err != nil {
-				return nil, err
-			}
-			return upright(img, orientation(b)), nil
-		}
-	case bytes.HasPrefix(data, []byte("GIF87a")), bytes.HasPrefix(data, []byte("GIF89a")):
-		size = func(b []byte) (image.Config, error) { return gif.DecodeConfig(bytes.NewReader(b)) }
-		open = func(b []byte) (image.Image, error) { return gif.Decode(bytes.NewReader(b)) }
-	default:
+func toPNG(data []byte) ([]byte, error) {
+	isJPG := bytes.HasPrefix(data, []byte("\xff\xd8\xff"))
+	if !isJPG && !bytes.HasPrefix(data, []byte("GIF8")) {
 		return data, nil
 	}
-	c, err := size(data)
+	c, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, ErrImage
 	}
 	if c.Width*c.Height > maxPixels {
-		return nil, ErrLarge
+		return nil, ErrPixels
 	}
-	img, err := open(data)
+	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, ErrImage
 	}
-	var out bytes.Buffer
-	if err := png.Encode(&out, img); err != nil {
-		return nil, ErrImage
+	if isJPG {
+		img = upright(img, orientation(data))
 	}
-	return out.Bytes(), nil
+	var out limited
+	if err := png.Encode(&out, img); err != nil {
+		return nil, ErrPixels // the only error: more than MaxSize
+	}
+	return out.buf.Bytes(), nil
 }
 
 // orientation reads how the camera was held, from 1 to 8. A PNG has no place
@@ -114,7 +105,8 @@ func upright(img image.Image, orientation int) image.Image {
 	if orientation >= 5 {
 		size = image.Rect(0, 0, h, w)
 	}
-	out := image.NewRGBA(size)
+	in, out := image.NewRGBA(image.Rect(0, 0, w, h)), image.NewRGBA(size)
+	draw.Draw(in, in.Rect, img, b.Min, draw.Src)
 	for y := range h {
 		for x := range w {
 			toX, toY := x, y
@@ -134,7 +126,7 @@ func upright(img image.Image, orientation int) image.Image {
 			case 8:
 				toX, toY = y, w-1-x
 			}
-			out.Set(toX, toY, img.At(b.Min.X+x, b.Min.Y+y))
+			copy(out.Pix[out.PixOffset(toX, toY):], in.Pix[in.PixOffset(x, y):][:4])
 		}
 	}
 	return out

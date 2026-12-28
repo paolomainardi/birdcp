@@ -112,15 +112,10 @@ func clipTo(ctx context.Context, to target, content clipboard.Content, out, errO
 // splitClip separates the devices at the end from the user's own text, which
 // has one item or none.
 func splitClip(args []string, file string) (text, names []string, err error) {
-	first := len(args)
-	for first > 0 && isTarget(args[first-1]) && !strings.Contains(args[first-1], " ") {
-		first--
-		if args[first] == ":" {
-			return nil, nil, errors.New("the device name is missing before \":\": run `birdcp devices` to list them")
-		}
-		names = append([]string{strings.TrimSuffix(args[first], ":")}, names...)
+	text, names, err = cutTargets(args, func(arg string) bool { return isTarget(arg) && !strings.Contains(arg, " ") })
+	if err != nil {
+		return nil, nil, err
 	}
-	text = args[:first]
 	to := ui.Clean(targetList(names))
 	switch {
 	case len(names) == 0:
@@ -176,15 +171,11 @@ func clipFrom(ctx context.Context, from io.Reader, name string) (clipboard.Conte
 	if r.err != nil {
 		return clipboard.Content{}, fmt.Errorf("cannot read %s: %w", name, r.err)
 	}
-	data, err := clipboard.ToPNG(r.data)
-	content := clipboard.New(data)
-	if err == nil {
-		err = content.Check()
-	}
+	content, err := clipboard.New(r.data)
 	switch {
 	case errors.Is(err, clipboard.ErrEmpty):
 		return content, fmt.Errorf("%s is empty, so nothing was sent", name)
-	case errors.Is(err, clipboard.ErrLarge) && len(r.data) <= clipboard.MaxSize:
+	case errors.Is(err, clipboard.ErrPixels):
 		return content, fmt.Errorf("%s has too many pixels for a clipboard: run `birdcp <file> <device>:` to send a file", name)
 	case errors.Is(err, clipboard.ErrLarge):
 		return content, fmt.Errorf("%s has more than %d MB, too much for a clipboard: run `birdcp <file> <device>:` to send a file", name, clipboard.MaxSize>>20)
