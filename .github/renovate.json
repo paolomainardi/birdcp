@@ -1,0 +1,29 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", ":semanticCommits", "schedule:weekly"],
+  "timezone": "Europe/Rome",
+  "minimumReleaseAge": "7 days",
+  "packageRules": [
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "actions",
+      "semanticCommitType": "ci"
+    },
+    {
+      "matchDepNames": ["golangci/golangci-lint", "goreleaser/goreleaser", "rhysd/actionlint"],
+      "groupName": "build tools",
+      "semanticCommitType": "ci"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Tools run with go run, in the justfile and the workflows",
+      "managerFilePatterns": ["/^justfile$/", "/^\\.github/workflows/.+\\.yml$/"],
+      "matchStrings": [
+        "github\\.com/(?<depName>[\\w-]+/[\\w-]+)/\\S*@(?<currentValue>v[\\d.]+)"
+      ],
+      "datasourceTemplate": "github-releases"
+    }
+  ]
+}
